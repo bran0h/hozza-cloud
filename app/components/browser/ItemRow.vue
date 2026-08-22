@@ -44,6 +44,7 @@ const isPending = computed(() => props.item.status === 'pending')
 
 <template>
   <div
+    data-browser-item
     class="row"
     :class="{ selected, pending: isPending }"
     role="button"
@@ -51,7 +52,7 @@ const isPending = computed(() => props.item.status === 'pending')
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
     @keydown.enter="$emit('open')"
-    @contextmenu.prevent="$emit('contextmenu', $event)"
+    @contextmenu.prevent.stop="$emit('contextmenu', $event)"
   >
     <div class="cell name">
       <img

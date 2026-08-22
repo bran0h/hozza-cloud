@@ -82,6 +82,18 @@ session advisory lock, which is why `DATABASE_URL` must be the direct connection
 or session pooler — a transaction pooler will not hold it, and two concurrent
 deploys could interleave DDL.
 
+## Selecting things
+
+Standard file-manager conventions: click replaces the selection, Cmd/Ctrl-click
+toggles, Shift-click extends from the last anchor, Cmd/Ctrl-A selects all, Escape
+clears. Shift ranges follow the **displayed** order, so they behave correctly
+after re-sorting.
+
+Bulk delete goes through `POST /api/items/delete` rather than a client-side loop
+— a 200-item selection would otherwise be 200 round trips, and a partial failure
+would leave no way to tell what actually happened. The endpoint authorises
+everything up front and reports exactly what it skipped.
+
 ## Folder sizes
 
 Folders report the recursive size of their whole subtree, computed in Postgres by
@@ -106,7 +118,31 @@ TypeScript is pinned to 6.x via a `pnpm.overrides` entry: typescript-eslint does
 not support TS 7 yet, and a stray transitive copy is enough to make ESLint refuse
 to start.
 
+## Maintenance
+
+```bash
+pnpm db:doctor          # report file rows whose R2 object is missing
+pnpm db:doctor --fix    # remove them
+```
+
+Read-only unless you pass `--fix`.
+
 ## Tests
+
+```bash
+pnpm test        # unit / component tests (Vitest, Nuxt environment)
+pnpm test:e2e    # full stack against real Supabase + R2 (see below)
+```
+
+`test/unit/` covers client-side behaviour the end-to-end suite structurally
+cannot reach — it drives `/api/*` and server-rendered HTML, so DOM event
+handling, reactivity and user interaction are invisible to it. Component
+regressions belong here.
+
+> **`pnpm test:e2e` writes to whatever `.env` points at.** It creates a
+> throwaway user and uploads real objects to your R2 bucket. It removes only the
+> keys it created — never a prefix, never a listing — but point it at a scratch
+> project if you would rather it not touch anything you care about.
 
 `test/integration.mjs` drives the whole stack against a **real** Supabase project
 and R2 bucket: it creates a throwaway user, mints a genuine session cookie, then

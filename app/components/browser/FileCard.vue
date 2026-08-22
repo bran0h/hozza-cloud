@@ -30,13 +30,14 @@ const failed = ref(false)
 
 <template>
   <div
+    data-browser-item
     class="card"
     :class="{ selected, pending: isPending }"
     role="button"
     tabindex="0"
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
-    @contextmenu.prevent="$emit('contextmenu', $event)"
+    @contextmenu.prevent.stop="$emit('contextmenu', $event)"
     @keydown.enter="$emit('open')"
   >
     <div class="thumb">

@@ -19,6 +19,7 @@ defineEmits<{ open: [], select: [MouseEvent], contextmenu: [MouseEvent] }>()
 
 <template>
   <div
+    data-browser-item
     class="card"
     :class="{ selected }"
     role="button"
@@ -26,7 +27,7 @@ defineEmits<{ open: [], select: [MouseEvent], contextmenu: [MouseEvent] }>()
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
     @keydown.enter="$emit('open')"
-    @contextmenu.prevent="$emit('contextmenu', $event)"
+    @contextmenu.prevent.stop="$emit('contextmenu', $event)"
   >
     <div class="thumb">
       <img

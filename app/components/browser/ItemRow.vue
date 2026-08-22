@@ -146,6 +146,7 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
   user-select: none;
   -webkit-user-select: none;
   border: 1px solid transparent;
+  background: var(--n-color, #fff);
   transition:
     background-color 0.12s,
     border-color 0.12s;
@@ -169,10 +170,23 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
   min-width: 0;
   font-size: 13px;
 }
+/*
+ * Pinned while the table scrolls sideways. Without this you end up looking at
+ * columns of dates with no idea which file each row is — which is what the
+ * horizontal scroll otherwise costs you.
+ *
+ * `inherit` picks up the row's own background, so hover and selected states
+ * stay correct behind the pinned cell.
+ */
 .name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
+  padding-right: 8px;
+  background: inherit;
 }
 .icon,
 .thumb {

@@ -50,6 +50,39 @@ const handled = new Set([
 // `sort` itself, which is a submenu parent rather than an action.
 const INERT = new Set(['noop', 'sort'])
 
+describe('toolbar', () => {
+  const template = src.slice(src.indexOf('<template>'))
+
+  it('offers folder upload from the Upload button, not only the menu', () => {
+    // The dropdown renders lazily, so this is invisible to an SSR assertion.
+    // It was missing for a while: an edit anchor went stale and folder upload
+    // was reachable only by right-clicking empty space.
+    expect(/pickFolder\(\)/.test(template)).toBe(true)
+    expect(/pickFiles\(\)/.test(template)).toBe(true)
+  })
+
+  it('does not repeat toolbar buttons inside the toolbar overflow menu', () => {
+    // Upload, New folder and the view toggle are buttons an inch away; listing
+    // them again in the ⋮ menu is noise.
+    const options = src.slice(
+      src.indexOf('const menuOptions'),
+      src.indexOf('function onMenuSelect'),
+    )
+    expect(options).toContain('fromToolbar')
+    for (const key of ['upload', 'new-folder', 'toggle-view']) {
+      const line = options.split('\n').find((l) => l.includes(`key: '${key}'`)) ?? ''
+      expect(line, `${key} must be gated on !fromToolbar`).toBeTruthy()
+    }
+    expect(options).toMatch(/!fromToolbar/)
+  })
+
+  it('keeps an accessible name on the icon-only buttons', () => {
+    expect(template).toContain('aria-label="Upload"')
+    expect(template).toContain('aria-label="New folder"')
+    expect(template).toContain('aria-label="Folder actions"')
+  })
+})
+
 describe('context menu', () => {
   it('reads both lists', () => {
     expect(offered.size).toBeGreaterThan(4)

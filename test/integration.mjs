@@ -346,6 +346,21 @@ for (const [label, cookieHeader] of [
   )
 }
 
+// ── navigation feedback ─────────────────────────────────────────────────────
+// Pages await their data in setup, so Suspense holds the current page on screen
+// until the next one resolves. Without a progress bar that reads as a freeze.
+const driveHtml2 = await (await fetch(`${BASE}/drive`, { headers: { cookie } })).text()
+check(
+  'the navigation progress bar is mounted',
+  /n-loading-bar-container/.test(driveHtml2),
+  'loading bar present',
+)
+check(
+  'content is not blanked while loading',
+  /aria-busy="false"/.test(driveHtml2),
+  (driveHtml2.match(/aria-busy="[a-z]+"/) || ['absent'])[0],
+)
+
 // ── SSR page render ─────────────────────────────────────────────────────────
 // The API checks above all talk to /api/* directly. They cannot catch a page
 // that renders fine client-side but fails during SSR — which is exactly how a

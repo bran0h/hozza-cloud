@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DropdownOption } from 'naive-ui'
 import {
+  useLoadingBar,
   NBreadcrumb,
   NBreadcrumbItem,
   NButton,
@@ -30,6 +31,7 @@ const user = useSupabaseUser()
 const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
+const loadingBar = useLoadingBar()
 const { sortKey, sortDir, view, toggleDir, setSort } = useDrivePrefs()
 const { enqueue, enqueueTargeted, items: uploads } = useUploader()
 
@@ -43,6 +45,14 @@ const { data, pending, error, refresh } = await useFetch(() => `/api/folders/${f
 })
 
 await loadIcons()
+
+// Navigation is covered by NavigationProgress; this also catches refreshes
+// after an upload, delete or rename, which fire no route hooks.
+watch(pending, (busy) => {
+  if (import.meta.server) return
+  if (busy) loadingBar.start()
+  else loadingBar.finish()
+})
 useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
 const canWrite = computed(
@@ -494,6 +504,8 @@ function confirmDelete() {
 <template>
   <div
     class="browser"
+    :class="{ busy: pending }"
+    :aria-busy="pending"
     @dragenter.prevent="onDragEnter"
     @dragleave.prevent="onDragLeave"
     @dragover.prevent
@@ -566,7 +578,10 @@ function confirmDelete() {
         </NSpace>
       </div>
 
-      <div v-if="pending" class="center">
+      <!-- Only on a true first load. During a refresh the existing content
+           stays put and dims; replacing it with a spinner is more disruptive
+           than the wait it is reporting. -->
+      <div v-if="pending && !data" class="center">
         <NSpin />
       </div>
 
@@ -747,6 +762,21 @@ function confirmDelete() {
 .browser {
   position: relative;
   min-height: calc(100vh - 104px);
+}
+
+/*
+ * Fades rather than blanks. The delay means a fast response never flickers —
+ * only a wait long enough to notice gets a visible state change.
+ */
+.browser.busy {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.15s ease 0.12s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .browser.busy {
+    transition: none;
+  }
 }
 /* Chrome is for clicking, not reading — but leave form fields selectable. */
 .toolbar,

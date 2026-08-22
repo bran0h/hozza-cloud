@@ -1,0 +1,72 @@
+import { z } from 'zod'
+
+const Body = z.object({
+  width: z.number().int().positive().max(100_000).nullish(),
+  height: z.number().int().positive().max(100_000).nullish(),
+  durationSeconds: z.number().nonnegative().max(86_400).nullish(),
+  checksum: z.string().trim().max(128).nullish(),
+  hasPreview: z.boolean().default(false),
+})
+
+/**
+ * Step 3: flip the reserved row to `ready`.
+ *
+ * The client is not trusted to say the upload succeeded — we HEAD the object in
+ * R2 and compare its size to what was reserved. Without that check a client
+ * could mark a file ready that it never uploaded, or reserve 1 MB of quota and
+ * store far more.
+ */
+export default defineEventHandler(async (event) => {
+  const user = await requireUser(event)
+  const fileId = getRouterParam(event, 'id')!
+  const body = Body.parse(await readBody(event))
+
+  const db = adminDb(event)
+  const { data: file } = await db
+    .from('files')
+    .select('id, folder_id, owner_id, size_bytes, status, preview_status')
+    .eq('id', fileId)
+    .is('deleted_at', null)
+    .single()
+
+  if (!file) throw createError({ statusCode: 404, message: 'File not found' })
+  if (file.owner_id !== user.id) throw createError({ statusCode: 403, message: 'Not your upload' })
+  await requireFolderWrite(event, file.folder_id)
+
+  const head = await headObject(keyFor.original(fileId))
+  if (!head) {
+    await db.from('files').update({ status: 'failed' }).eq('id', fileId)
+    throw createError({ statusCode: 409, message: 'No uploaded object found for this file' })
+  }
+  if (head.size !== Number(file.size_bytes)) {
+    await db.from('files').update({ status: 'failed' }).eq('id', fileId)
+    throw createError({
+      statusCode: 409,
+      message: `Uploaded size (${head.size}) does not match the reserved size (${file.size_bytes})`,
+    })
+  }
+
+  // A thumbnail is best-effort — a video codec the browser cannot decode must
+  // not fail the upload, it just falls back to the file-type icon.
+  const previewStatus = file.preview_status === 'none'
+    ? 'none'
+    : body.hasPreview ? 'ready' : 'unsupported'
+
+  const { data: updated, error } = await db
+    .from('files')
+    .update({
+      status: 'ready',
+      width: body.width ?? null,
+      height: body.height ?? null,
+      duration_seconds: body.durationSeconds ?? null,
+      checksum: body.checksum ?? null,
+      preview_status: previewStatus,
+      preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
+    })
+    .eq('id', fileId)
+    .select('id, name, mime_type, size_bytes, status, preview_status, width, height, duration_seconds')
+    .single()
+
+  if (error) throw createError({ statusCode: 500, message: error.message })
+  return updated
+})

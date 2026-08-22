@@ -791,9 +791,25 @@ Server steps:
 6. `getSignedUrl(PutObjectCommand{ Key: files/{id}/original, ContentType, ContentLength })`,
    15 min TTL.
 
-**`ContentType` and `ContentLength` are part of the signature.** The browser must
-send exactly those headers or R2 rejects the PUT — this is what stops a client
-from reserving a 1 MB slot and uploading 5 GB.
+**`ContentType` and `ContentLength` must be forced into the signature.** Passing
+them to `PutObjectCommand` is *not* enough — verified against both MinIO and real
+R2, the presigner emits `SignedHeaders=content-length;host` and the client can
+store the object under any content type it likes. The fix is explicit:
+
+```ts
+getSignedUrl(r2(), cmd, {
+  expiresIn,
+  signableHeaders: new Set(['content-type', 'content-length']),
+})
+```
+
+With that, `SignedHeaders=content-length;content-type;host` and R2 returns 403 on
+either mismatch — which is what stops a client reserving a 1 MB image slot and
+then pushing 5 GB of something else.
+
+Independently, every presigned GET sets `ResponseContentType` from the database
+row rather than trusting the stored type, so the inline/attachment decision in
+§7.6 holds regardless of what is on the object.
 
 ### 7.2 Transfer
 
@@ -1143,6 +1159,16 @@ statements, and DDL behaves unpredictably through it. Keep it as `DATABASE_URL`
 in `.env` and as a CI secret; the running app never uses it (the app talks to
 Supabase over HTTPS via `supabase-js`).
 
+**`db.<ref>.supabase.co` is IPv6-only.** On a host without IPv6 it fails to
+resolve entirely (`ENOTFOUND`), which looks like a wrong password but is not.
+Use the **Session pooler** hostname instead — `aws-1-<region>.pooler.supabase.com:5432`
+with the user `postgres.<project-ref>`. Note the `aws-1` prefix: newer projects
+are not on `aws-0`, and a wrong region or prefix reports `Tenant or user not
+found`, which also reads like a credentials problem. Still port 5432, never 6543.
+
+The `db:*` scripts load `.env` via `tsx --env-file-if-exists=.env`; Nuxt loads it
+by itself but the CLI does not.
+
 ### 10.7 Planned migration order
 
 ```
@@ -1281,7 +1307,12 @@ persistent process.
 - [ ] Service-role key only imported under `server/`; lint rule to enforce.
 - [ ] Every API route authorizes **before** minting a presigned URL — R2 has no
       other gate.
-- [ ] Presigned PUT signs `ContentType` **and** `ContentLength`.
+- [x] Presigned PUT signs `ContentType` **and** `ContentLength` — requires the
+      explicit `signableHeaders` set, not just the command input (§7.1).
+- [x] Presigned GET overrides `ResponseContentType` from the DB row rather than
+      trusting the stored (client-supplied) content type.
+- [x] `files` INSERT/DELETE revoked from `authenticated` (migration `121500`) so
+      the quota check and the R2 `HeadObject` verification cannot be bypassed.
 - [ ] Presigned GET forces `Content-Disposition: attachment` for SVG/HTML and
       anything off the inline allowlist (stored-XSS prevention).
 - [ ] Admin-uploaded SVG icons sanitized with DOMPurify before write.
@@ -1305,7 +1336,7 @@ persistent process.
 |---|---|---|
 | **0 — Foundation** ✅ | Naive UI (plain lib + SSR plugin, §3.2), `@nuxtjs/supabase`, Google login end-to-end, migration runner with `make/run/rollback/status`, `.env.example` | you can log in with Google and `pnpm db:status` prints an empty table |
 | **1 — Schema** ✅ | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite | both admin emails get `role = 'admin'` on first login; RLS tests green |
-| **2 — Storage** | R2 client, CORS, presign init/complete, upload queue store, download redirect | a file can be uploaded and downloaded again |
+| **2 — Storage** ✅ | R2 client, CORS, presign init/complete, upload queue store, download redirect | a file can be uploaded and downloaded again |
 | **3 — Browser** | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash | usable as a personal drive |
 | **4 — Previews** | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf | grid shows real thumbnails; detail loads originals |
 | **5 — Icons** | Default SVG set, `resolve_file_icon`, `/admin/file-icons` with upload + sanitize | unknown types show the right icon; admin can replace one |

@@ -26,9 +26,7 @@ async function signOut() {
           <BrandLogo />
         </NuxtLink>
         <NSpace align="center" :wrap="false">
-          <NButton quaternary size="small" @click="mode = mode === 'dark' ? 'light' : 'dark'">
-            {{ mode === 'dark' ? 'Light' : 'Dark' }}
-          </NButton>
+          <ThemeToggle />
           <NText depth="3" style="font-size: 13px">{{ user?.email }}</NText>
           <NButton quaternary size="small" @click="signOut">Sign out</NButton>
         </NSpace>

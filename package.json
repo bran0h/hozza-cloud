@@ -8,20 +8,23 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "db:make": "tsx database/cli.ts make:migration",
-    "db:migrate": "tsx database/cli.ts migration:run",
-    "db:rollback": "tsx database/cli.ts migration:rollback",
-    "db:status": "tsx database/cli.ts migration:status",
-    "db:fresh": "tsx database/cli.ts migration:fresh",
-    "db:seed": "tsx database/cli.ts db:seed"
+    "db:make": "tsx --env-file-if-exists=.env database/cli.ts make:migration",
+    "db:migrate": "tsx --env-file-if-exists=.env database/cli.ts migration:run",
+    "db:rollback": "tsx --env-file-if-exists=.env database/cli.ts migration:rollback",
+    "db:status": "tsx --env-file-if-exists=.env database/cli.ts migration:status",
+    "db:fresh": "tsx --env-file-if-exists=.env database/cli.ts migration:fresh",
+    "db:seed": "tsx --env-file-if-exists=.env database/cli.ts db:seed"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1116.0",
+    "@aws-sdk/s3-request-presigner": "^3.1116.0",
     "@css-render/vue3-ssr": "^0.15.14",
     "@nuxtjs/supabase": "^2.0.10",
     "naive-ui": "^2.45.2",
     "nuxt": "^4.5.2",
     "vue": "^3.5.41",
-    "vue-router": "^5.2.0"
+    "vue-router": "^5.2.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

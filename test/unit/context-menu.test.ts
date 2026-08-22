@@ -50,6 +50,60 @@ const handled = new Set([
 // `sort` itself, which is a submenu parent rather than an action.
 const INERT = new Set(['noop', 'sort'])
 
+describe('list table layout', () => {
+  const style = src.slice(src.indexOf('<style'))
+
+  /** Every `grid-template-columns` declared for the header, base and media. */
+  function headerTrackCounts(): number[] {
+    const out: number[] = []
+    const re = /\.list-head\s*\{[^}]*?grid-template-columns:\s*([^;]+);/gs
+    for (const m of style.matchAll(re)) {
+      // minmax(a, b) is one track but contains a comma, so collapse it first.
+      out.push(
+        m[1]!
+          .replace(/minmax\([^)]*\)/g, 'T')
+          .trim()
+          .split(/\s+/).length,
+      )
+    }
+    return out
+  }
+
+  const columnCount = (src.match(/\{ key: '[a-z]+', cls: 'col-/g) || []).length
+
+  it('reads the column definition', () => {
+    expect(columnCount).toBeGreaterThan(4)
+  })
+
+  it('never declares fewer grid tracks than there are header cells', () => {
+    /*
+     * A CSS grid does not clip the overflow — it pushes the extra items onto
+     * implicit rows. Six header buttons in a three-track grid rendered as
+     * "TYPE  UPLOADED BY" with "SIZE" wrapped underneath, which is what a
+     * leftover responsive rule was doing on narrow screens.
+     *
+     * +1 track for the trailing overflow-button column, which has no header.
+     */
+    for (const count of headerTrackCounts()) {
+      expect(
+        count,
+        `header declares ${count} tracks for ${columnCount} cells`,
+      ).toBeGreaterThanOrEqual(columnCount + 1)
+    }
+  })
+
+  it('keeps the header and the rows on identical tracks', () => {
+    const rowStyle = readFileSync(
+      resolve(__dirname, '../../app/components/browser/ItemRow.vue'),
+      'utf8',
+    )
+    const rowTracks = /\.row\s*\{[^}]*?grid-template-columns:\s*([^;]+);/s.exec(rowStyle)?.[1]
+    const headTracks = /\.list-head\s*\{[^}]*?grid-template-columns:\s*([^;]+);/s.exec(style)?.[1]
+    // Different track sets means the header labels sit over the wrong columns.
+    expect(headTracks?.trim()).toBe(rowTracks?.trim())
+  })
+})
+
 describe('toolbar', () => {
   const template = src.slice(src.indexOf('<template>'))
 

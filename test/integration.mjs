@@ -400,6 +400,17 @@ for (const col of ['Uploaded by', 'Created', 'Modified']) {
   )
 }
 
+check(
+  'the filename column is pinned while the table scrolls sideways',
+  /position:\s*sticky/.test(touchHtml),
+  'sticky name cell',
+)
+check(
+  'toolbar buttons keep an accessible name when the label is hidden',
+  /aria-label="Upload"/.test(touchHtml) && /aria-label="New folder"/.test(touchHtml),
+  'both labelled',
+)
+
 // ── navigation feedback ─────────────────────────────────────────────────────
 // Pages await their data in setup, so Suspense holds the current page on screen
 // until the next one resolves. Without a progress bar that reads as a freeze.

@@ -284,9 +284,14 @@ function openShare(target?: { id: string; name: string }) {
 }
 
 // ── context menu ────────────────────────────────────────────────────────────
-const menu = reactive({ show: false, x: 0, y: 0 })
+const menu = reactive({ show: false, x: 0, y: 0, origin: 'background' as 'background' | 'toolbar' })
 
-function openContextMenu(e: MouseEvent, id?: string) {
+function openContextMenu(
+  e: MouseEvent,
+  id?: string,
+  origin: 'background' | 'toolbar' = 'background',
+) {
+  menu.origin = origin
   if (id) {
     // Keeps an existing multi-selection when the target is part of it.
     selection.handleContextMenu(id)
@@ -314,8 +319,15 @@ const menuOptions = computed<DropdownOption[]>(() => {
   // here because grid view has no column headers to click, and the toolbar is
   // deliberately kept to upload / new folder / view.
   if (!n) {
+    /*
+     * Opened from the toolbar, the entries that are already buttons an inch
+     * away — upload, new folder, the view toggle — are just noise. Only the
+     * things with no other affordance are listed.
+     */
+    const fromToolbar = menu.origin === 'toolbar'
+
     return [
-      ...(canWrite.value
+      ...(canWrite.value && !fromToolbar
         ? [
             { label: 'Upload files', key: 'upload' },
             { label: 'Upload folder', key: 'upload-folder' },
@@ -323,7 +335,9 @@ const menuOptions = computed<DropdownOption[]>(() => {
           ]
         : []),
       ...(isOwner.value ? [{ label: 'Share this folder…', key: 'share' }] : []),
-      ...(canWrite.value || isOwner.value ? [{ type: 'divider', key: 'd0' }] : []),
+      ...((canWrite.value && !fromToolbar) || isOwner.value
+        ? [{ type: 'divider', key: 'd0' }]
+        : []),
       {
         label: `Sort by ${SORT_LABELS[sortKey.value].toLowerCase()}`,
         key: 'sort',
@@ -339,10 +353,15 @@ const menuOptions = computed<DropdownOption[]>(() => {
           },
         ],
       },
-      {
-        label: view.value === 'grid' ? 'Switch to list view' : 'Switch to grid view',
-        key: 'toggle-view',
-      },
+      // The grid/list toggle sits beside the button that opened this.
+      ...(fromToolbar
+        ? []
+        : [
+            {
+              label: view.value === 'grid' ? 'Switch to list view' : 'Switch to grid view',
+              key: 'toggle-view',
+            },
+          ]),
     ]
   }
 
@@ -545,7 +564,7 @@ function confirmDelete() {
             size="small"
             quaternary
             aria-label="Folder actions"
-            @click="openContextMenu($event)"
+            @click="openContextMenu($event, undefined, 'toolbar')"
           >
             <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
               <circle cx="8" cy="3" r="1.5" />
@@ -594,8 +613,50 @@ function confirmDelete() {
             </NButton>
           </NButtonGroup>
 
-          <NButton v-if="canWrite" size="small" @click="showNewFolder = true"> New folder </NButton>
-          <NButton v-if="canWrite" size="small" type="primary" @click="pickFiles"> Upload </NButton>
+          <NButton
+            v-if="canWrite"
+            size="small"
+            aria-label="New folder"
+            @click="showNewFolder = true"
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <path
+                d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
+                opacity=".35"
+              />
+              <path d="M8.75 6.5h-1.5v1.75H5.5v1.5h1.75v1.75h1.5V9.75h1.75v-1.5H8.75z" />
+            </svg>
+            <span class="btn-label">New folder</span>
+          </NButton>
+
+          <NDropdown
+            v-if="canWrite"
+            trigger="click"
+            :options="[
+              { label: 'Files…', key: 'files' },
+              { label: 'Folder…', key: 'folder' },
+            ]"
+            @select="(k: string) => (k === 'folder' ? pickFolder() : pickFiles())"
+          >
+            <NButton size="small" type="primary" :loading="preparing" aria-label="Upload">
+              <svg
+                v-if="!preparing"
+                viewBox="0 0 16 16"
+                width="15"
+                height="15"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  d="M7.25 10.5V4.56L5.03 6.78 3.97 5.72 8 1.69l4.03 4.03-1.06 1.06-2.22-2.22v5.94z"
+                />
+                <path
+                  d="M2.5 10.5v2h11v-2H15v2A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-2z"
+                />
+              </svg>
+              <span class="btn-label">Upload</span>
+            </NButton>
+          </NDropdown>
         </NSpace>
       </div>
 
@@ -872,6 +933,7 @@ function confirmDelete() {
 }
 .list-head {
   display: grid;
+  background: var(--n-color, #fff);
   grid-template-columns: minmax(260px, 1fr) 120px 150px 88px 160px 160px 36px;
   /* Matches ItemRow.vue — the two must stay in step. */
   min-width: 980px;
@@ -886,6 +948,14 @@ function confirmDelete() {
   border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.18));
   margin-bottom: 6px;
 }
+/* Pinned to match ItemRow's sticky name cell. */
+.col-name {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--n-color, #fff);
+}
+
 .col-btn {
   appearance: none;
   background: none;

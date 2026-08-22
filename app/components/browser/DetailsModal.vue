@@ -122,14 +122,14 @@ const rows = computed(() => {
             :src="`/api/files/${details.id}/url?variant=thumb`"
             :alt="''"
             class="thumb"
-          >
+          />
           <img
             v-else
             :src="isFolder ? '/icons/filetypes/folder.svg' : '/icons/filetypes/generic.svg'"
             :alt="''"
             class="icon"
             aria-hidden="true"
-          >
+          />
           <div class="title">
             <NText strong>
               {{ details.name }}

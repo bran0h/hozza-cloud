@@ -3,12 +3,31 @@ import { NButton, NCard, NProgress, NText } from 'naive-ui'
 
 const { items, cancel, clearFinished } = useUploader()
 
+/**
+ * A folder upload can be hundreds of files. Rendering all of them turns the
+ * queue into a full-height wall that covers the drive behind it, so only a few
+ * are shown and the rest are summarised.
+ */
+const MAX_VISIBLE = 4
+
 const visible = computed(() => items.value.length > 0)
-const remaining = computed(
-  () =>
-    items.value.filter((i) => i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled')
-      .length,
+
+const pendingItems = computed(() =>
+  items.value.filter((i) => i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled'),
 )
+const remaining = computed(() => pendingItems.value.length)
+
+/** In-flight first — a finished upload is not what anyone is watching. */
+const shown = computed(() => {
+  const active = pendingItems.value
+  if (active.length >= MAX_VISIBLE) return active.slice(0, MAX_VISIBLE)
+  const rest = items.value.filter((i) => !active.includes(i))
+  return [...active, ...rest].slice(0, MAX_VISIBLE)
+})
+
+const hidden = computed(() => items.value.length - shown.value.length)
+
+const failed = computed(() => items.value.filter((i) => i.state === 'error').length)
 
 const LABEL: Record<string, string> = {
   queued: 'Waiting',
@@ -36,7 +55,7 @@ const LABEL: Record<string, string> = {
       </template>
 
       <ul class="list">
-        <li v-for="item in items" :key="item.id" class="row">
+        <li v-for="item in shown" :key="item.id" class="row">
           <div class="top">
             <span class="fname" :title="item.file.name">{{ item.file.name }}</span>
             <NButton
@@ -61,6 +80,10 @@ const LABEL: Record<string, string> = {
           </NText>
         </li>
       </ul>
+
+      <NText v-if="hidden > 0" depth="3" class="more">
+        {{ hidden }} more{{ failed ? ` · ${failed} failed` : '' }}
+      </NText>
     </NCard>
   </Transition>
 </template>
@@ -72,8 +95,26 @@ const LABEL: Record<string, string> = {
   bottom: 20px;
   width: 330px;
   z-index: 500;
-  max-height: 60vh;
+  max-height: 50vh;
   overflow: auto;
+}
+
+/* Full width on a phone, and shorter — a floating 330px card wastes most of a
+   narrow screen and still manages to cover the content behind it. */
+@media (max-width: 620px) {
+  .queue {
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
+    width: auto;
+    max-height: 42vh;
+  }
+}
+
+.more {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
 }
 .list {
   list-style: none;

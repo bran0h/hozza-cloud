@@ -32,6 +32,21 @@ export async function requireUser(event: H3Event): Promise<CurrentUser> {
   return user
 }
 
+/** True when the caller has the admin role. Cached per request. */
+export async function isAdmin(event: H3Event): Promise<boolean> {
+  if (event.context._isAdmin === undefined) {
+    const user = await currentUser(event)
+    if (!user) {
+      event.context._isAdmin = false
+    } else {
+      const db = await serverSupabaseClient(event)
+      const { data } = await db.from('profiles').select('role').eq('id', user.id).single()
+      event.context._isAdmin = data?.role === 'admin'
+    }
+  }
+  return event.context._isAdmin as boolean
+}
+
 export async function requireAdmin(event: H3Event) {
   const user = await requireUser(event)
   const db = await serverSupabaseClient(event)
@@ -62,6 +77,22 @@ export async function requireFolderWrite(event: H3Event, folderId: string) {
     // 404 rather than 403: a folder you cannot read should not be confirmed to exist.
     throw createError({ statusCode: 404, message: 'Folder not found' })
   }
+
+  /*
+   * Only admins have a drive of their own. A non-admin resolving to 'owner'
+   * means they own the folder outright, which should now be impossible —
+   * except for accounts created before this rule, which kept a personal root.
+   *
+   * Writing through a share resolves to 'upload', not 'owner', so this blocks
+   * personal storage without touching shared-folder uploads.
+   */
+  if (perm === 'owner' && !(await isAdmin(event))) {
+    throw createError({
+      statusCode: 403,
+      message: 'Your account can only add files to folders that have been shared with you.',
+    })
+  }
+
   return perm
 }
 

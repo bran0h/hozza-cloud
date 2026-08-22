@@ -12,14 +12,36 @@ export default defineEventHandler(async (event) => {
   const idParam = getRouterParam(event, 'id')!
   const db = adminDb(event)
 
-  // Provisions the profile and root folder if this account predates the
-  // signup trigger, rather than dead-ending on "no root folder".
-  const folderId = idParam === 'root' ? await ensureProvisioned(event, user) : idParam
+  const rlsDb = await userDb(event)
+
+  /*
+   * Non-admins have no drive of their own, so "root" for them is a read-only
+   * view of what has been shared with them. Returning 404 instead would leave
+   * them staring at an error on the page they land on after signing in.
+   */
+  let folderId: string
+  if (idParam === 'root') {
+    try {
+      folderId = await ensureProvisioned(event, user)
+    } catch (err: any) {
+      if (err?.data?.reason !== 'no_personal_drive') throw err
+      return {
+        permission: 'read' as const,
+        folder: { id: null, name: 'Shared with me', parentId: null },
+        breadcrumbs: [],
+        folders: [],
+        files: [],
+        sharedWithMe: await listSharedWithMe(event, user, rlsDb),
+        isRoot: true,
+        isVirtual: true,
+      }
+    }
+  } else {
+    folderId = idParam
+  }
 
   const permission = (await folderPermission(event, folderId)) as FolderPermission | null
   if (!permission) throw createError({ statusCode: 404, message: 'Folder not found' })
-
-  const rlsDb = await userDb(event)
 
   const { data: folder } = await db
     .from('folders')
@@ -101,51 +123,8 @@ export default defineEventHandler(async (event) => {
 
   const total = (ownSize as any)?.[0]
 
-  // Folders shared with this user by email, surfaced only at their own root so
-  // a non-admin lands somewhere useful instead of an empty drive. Only
-  // top-level shares are listed; descendants are reached by navigating in.
-  let sharedWithMe: any[] = []
-  if (folder.parent_id === null && user.email) {
-    const { data: shares } = await db
-      .from('folder_shares')
-      .select(
-        'folder_id, permission, folders!inner(id, name, owner_id, deleted_at, created_at, updated_at)',
-      )
-      .eq('audience', 'email')
-      .eq('email', user.email)
-      .is('revoked_at', null)
-      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
-
-    const owned = new Set<string>()
-    for (const row of shares ?? []) {
-      const f: any = (row as any).folders
-      if (!f || f.deleted_at || f.owner_id === user.id || owned.has(f.id)) continue
-      owned.add(f.id)
-      sharedWithMe.push({
-        id: f.id,
-        name: f.name,
-        permission: (row as any).permission,
-        created_at: f.created_at,
-        updated_at: f.updated_at,
-        size_bytes: 0,
-        file_count: 0,
-      })
-    }
-
-    if (sharedWithMe.length) {
-      const sizes = await Promise.all(
-        sharedWithMe.map((f) => rlsDb.rpc('folder_size', { p_folder_id: f.id })),
-      )
-      sharedWithMe = sharedWithMe.map((f, i) => {
-        const row = (sizes[i]?.data as any)?.[0]
-        return {
-          ...f,
-          size_bytes: Number(row?.size_bytes ?? 0),
-          file_count: Number(row?.file_count ?? 0),
-        }
-      })
-    }
-  }
+  // Surfaced only at the user's own root; descendants are reached by navigating.
+  const sharedWithMe = folder.parent_id === null ? await listSharedWithMe(event, user, rlsDb) : []
 
   return {
     permission,
@@ -167,5 +146,6 @@ export default defineEventHandler(async (event) => {
     files: (files ?? []).map(withOwner),
     sharedWithMe,
     isRoot: folder.parent_id === null,
+    isVirtual: false,
   }
 })

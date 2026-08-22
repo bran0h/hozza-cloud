@@ -55,10 +55,14 @@ watch(pending, (busy) => {
 })
 useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
+// The virtual "Shared with me" root is not a real folder, so nothing can be
+// created or uploaded into it.
 const canWrite = computed(
-  () => data.value?.permission === 'owner' || data.value?.permission === 'upload',
+  () =>
+    !data.value?.isVirtual &&
+    (data.value?.permission === 'owner' || data.value?.permission === 'upload'),
 )
-const isOwner = computed(() => data.value?.permission === 'owner')
+const isOwner = computed(() => !data.value?.isVirtual && data.value?.permission === 'owner')
 // Folders shared with you count as content. Without them a recipient whose own
 // drive is empty gets "Drop files here to upload" and never sees what was
 // shared with them — the shared section lives in this branch's v-else.
@@ -519,7 +523,9 @@ function confirmDelete() {
     <template v-else>
       <div class="toolbar">
         <NBreadcrumb>
-          <NBreadcrumbItem @click="navigateTo('/drive')"> My Drive </NBreadcrumbItem>
+          <NBreadcrumbItem @click="navigateTo('/drive')">
+            {{ data?.isVirtual ? 'Shared with me' : 'My Drive' }}
+          </NBreadcrumbItem>
           <NBreadcrumbItem
             v-for="crumb in (data?.breadcrumbs ?? []).slice(1)"
             :key="crumb.id"
@@ -533,6 +539,21 @@ function confirmDelete() {
         </NBreadcrumb>
 
         <NSpace size="small" align="center" class="actions">
+          <!-- Touch has no right-click, so the background menu (sort, view,
+               share this folder) needs a control of its own. -->
+          <NButton
+            size="small"
+            quaternary
+            aria-label="Folder actions"
+            @click="openContextMenu($event)"
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <circle cx="8" cy="3" r="1.5" />
+              <circle cx="8" cy="8" r="1.5" />
+              <circle cx="8" cy="13" r="1.5" />
+            </svg>
+          </NButton>
+
           <NButtonGroup size="small">
             <NButton
               :type="view === 'grid' ? 'primary' : 'default'"
@@ -645,50 +666,52 @@ function confirmDelete() {
         </template>
 
         <!-- List -->
-        <div v-else class="list">
-          <div class="list-head">
-            <button
-              v-for="c in COLUMNS"
-              :key="c.key"
-              type="button"
-              class="col-btn"
-              :class="[c.cls, { active: sortKey === c.key }]"
-              :aria-sort="
-                sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
-              "
-              @click="setSort(c.key)"
-            >
-              {{ SORT_LABELS[c.key] }}
-              <span
-                v-if="sortKey === c.key"
-                class="dir"
-                :class="{ desc: sortDir === 'desc' }"
-                aria-hidden="true"
-                >↑</span
+        <div v-else class="list-scroll">
+          <div class="list">
+            <div class="list-head">
+              <button
+                v-for="c in COLUMNS"
+                :key="c.key"
+                type="button"
+                class="col-btn"
+                :class="[c.cls, { active: sortKey === c.key }]"
+                :aria-sort="
+                  sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+                "
+                @click="setSort(c.key)"
               >
-            </button>
-          </div>
+                {{ SORT_LABELS[c.key] }}
+                <span
+                  v-if="sortKey === c.key"
+                  class="dir"
+                  :class="{ desc: sortDir === 'desc' }"
+                  aria-hidden="true"
+                  >↑</span
+                >
+              </button>
+            </div>
 
-          <BrowserItemRow
-            v-for="f in sortedFolders"
-            :key="f.id"
-            :item="f"
-            kind="folder"
-            :selected="selection.has(f.id)"
-            @select="selection.handleClick(f.id, $event)"
-            @open="openFolder(f.id)"
-            @contextmenu="openContextMenu($event, f.id)"
-          />
-          <BrowserItemRow
-            v-for="f in sortedFiles"
-            :key="f.id"
-            :item="f"
-            kind="file"
-            :selected="selection.has(f.id)"
-            @select="selection.handleClick(f.id, $event)"
-            @open="openFile(f.id)"
-            @contextmenu="openContextMenu($event, f.id)"
-          />
+            <BrowserItemRow
+              v-for="f in sortedFolders"
+              :key="f.id"
+              :item="f"
+              kind="folder"
+              :selected="selection.has(f.id)"
+              @select="selection.handleClick(f.id, $event)"
+              @open="openFolder(f.id)"
+              @contextmenu="openContextMenu($event, f.id)"
+            />
+            <BrowserItemRow
+              v-for="f in sortedFiles"
+              :key="f.id"
+              :item="f"
+              kind="file"
+              :selected="selection.has(f.id)"
+              @select="selection.handleClick(f.id, $event)"
+              @open="openFile(f.id)"
+              @contextmenu="openContextMenu($event, f.id)"
+            />
+          </div>
         </div>
       </template>
     </template>
@@ -697,7 +720,7 @@ function confirmDelete() {
       <span>Drop files or folders to upload</span>
     </div>
 
-    <input ref="fileInput" type="file" multiple hidden @change="onPicked" >
+    <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
     <!-- webkitdirectory is non-standard but universally supported, and the only
          way to let someone pick a directory rather than files. -->
     <input
@@ -708,7 +731,7 @@ function confirmDelete() {
       directory
       hidden
       @change="onFolderPicked"
-    >
+    />
 
     <BrowserNewFolderModal
       v-if="data"
@@ -836,9 +859,22 @@ function confirmDelete() {
   flex-direction: column;
   gap: 2px;
 }
+
+/*
+ * Scroll the table sideways rather than dropping columns. Hiding "Uploaded by"
+ * and the dates on a narrow screen removed the reason to be in list view at
+ * all; the grid already covers "just show me the files".
+ */
+.list-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
 .list-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px 150px;
+  grid-template-columns: minmax(260px, 1fr) 120px 150px 88px 160px 160px 36px;
+  /* Matches ItemRow.vue — the two must stay in step. */
+  min-width: 980px;
   gap: 12px;
   padding: 0 12px 8px;
   font-size: 11px;
@@ -899,14 +935,6 @@ function confirmDelete() {
     grid-template-columns: minmax(0, 1fr) 130px 90px;
   }
   .col-date {
-    display: none;
-  }
-}
-@media (max-width: 620px) {
-  .list-head {
-    grid-template-columns: minmax(0, 1fr) 90px;
-  }
-  .col-type {
     display: none;
   }
 }

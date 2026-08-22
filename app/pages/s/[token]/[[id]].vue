@@ -208,7 +208,7 @@ watch(
       </template>
     </main>
 
-    <input ref="fileInput" type="file" multiple hidden @change="onPicked" >
+    <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
     <BrowserUploadQueue />
   </div>
 </template>

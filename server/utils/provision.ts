@@ -49,6 +49,18 @@ export async function ensureProvisioned(event: H3Event, user: CurrentUser): Prom
     }
   }
 
+  // Only admins get a drive of their own; everyone else works entirely inside
+  // folders shared with them, so there is nothing to provision.
+  if (!(await isAdmin(event))) {
+    const existing = await findRoot(db, user.id)
+    if (existing) return existing
+    throw createError({
+      statusCode: 404,
+      message: 'no_personal_drive',
+      data: { reason: 'no_personal_drive' },
+    })
+  }
+
   const root = await findRoot(db, user.id)
   if (root) return root
 

@@ -23,13 +23,15 @@ export async function run(db: Kysely<any>): Promise<void> {
     on conflict (id) do nothing
   `.execute(db)
 
+  // Admins only — non-admins have no personal drive, they work inside shares.
   await sql`
     insert into public.folders (owner_id, name, parent_id)
     select p.id, 'My Drive', null
       from public.profiles p
-     where not exists (
-       select 1 from public.folders f
-        where f.owner_id = p.id and f.parent_id is null and f.deleted_at is null
-     )
+     where p.role = 'admin'
+       and not exists (
+         select 1 from public.folders f
+          where f.owner_id = p.id and f.parent_id is null and f.deleted_at is null
+       )
   `.execute(db)
 }

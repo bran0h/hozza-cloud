@@ -1005,22 +1005,6 @@ function confirmDelete() {
   font-size: 12px;
   white-space: nowrap;
 }
-@media (max-width: 1100px) {
-  .list-head {
-    grid-template-columns: minmax(0, 1fr) 130px 90px 160px;
-  }
-  .col-date.last {
-    display: none;
-  }
-}
-@media (max-width: 860px) {
-  .list-head {
-    grid-template-columns: minmax(0, 1fr) 130px 90px;
-  }
-  .col-date {
-    display: none;
-  }
-}
 
 .dir {
   display: inline-block;

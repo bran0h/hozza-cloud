@@ -14,6 +14,8 @@ const props = defineProps<{
     duration_seconds: number | null
   }
   selected?: boolean
+  /** Share pages fetch previews through /api/share/:token/... instead. */
+  thumbSrc?: string
 }>()
 
 defineEmits<{ open: [], select: [MouseEvent], contextmenu: [MouseEvent] }>()
@@ -21,7 +23,7 @@ defineEmits<{ open: [], select: [MouseEvent], contextmenu: [MouseEvent] }>()
 const { resolve } = useIcons()
 
 const hasThumb = computed(() => props.file.preview_status === 'ready')
-const thumbUrl = computed(() => `/api/files/${props.file.id}/url?variant=thumb`)
+const thumbUrl = computed(() => props.thumbSrc ?? `/api/files/${props.file.id}/url?variant=thumb`)
 const iconUrl = computed(() => resolve(props.file.mime_type, props.file.extension))
 const duration = computed(() => formatDuration(props.file.duration_seconds))
 const isPending = computed(() => props.file.status === 'pending')

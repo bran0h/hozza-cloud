@@ -82,6 +82,50 @@ session advisory lock, which is why `DATABASE_URL` must be the direct connection
 or session pooler — a transaction pooler will not hold it, and two concurrent
 deploys could interleave DDL.
 
+## Creating a folder
+
+The New Folder dialog configures sharing up front, via three tabs that select
+the mode: **Private**, **Share by link** (permission, expiry, password) or
+**Share by invite** (email addresses). Creating with a link keeps the dialog
+open showing it, so you leave with the link in hand rather than reopening a
+second dialog.
+
+Both dialogs build the share body from `app/utils/shareOptions.ts` and use the
+same `ShareEmailInvites` input; encoding expiry, password or addresses
+separately in each is how they would quietly drift.
+
+Sharing is best-effort: the folder is created either way, and a malformed email
+is reported rather than losing the whole operation.
+
+## Details panel
+
+Right-click a single file or folder → **Details…** for everything known about
+it: uploader, full path, size in both human and exact bytes, dimensions,
+duration, content type, checksum, preview state, and your own access level.
+
+Served by dedicated `/details` endpoints rather than fattening every listing
+row — checksums and paths are wanted one item at a time, not for two hundred
+rows in a grid. A folder's share count is visible only to its owner; a
+recipient seeing it would learn that other people have access.
+
+## Sharing
+
+Two kinds, both per-folder and inherited by everything beneath:
+
+- **Public link** — `/s/<token>`, 32 random bytes. Optional expiry and optional
+  password. Read-only or upload.
+- **By email** — the recipient signs in with Google using that address; the
+  folder then appears under "Shared with me" on their own drive. No invite to
+  accept.
+
+Anonymous access never touches RLS (it cannot see a token in a URL). Every
+`/api/share/**` route runs with the service role behind one guard,
+`server/utils/resolveShare.ts`, and every one of them asserts the target is
+inside the shared subtree — without that check a valid token would be a
+full-drive read.
+
+Password gates are scoped per share: unlocking one link does not unlock another.
+
 ## Selecting things
 
 Standard file-manager conventions: click replaces the selection, Cmd/Ctrl-click

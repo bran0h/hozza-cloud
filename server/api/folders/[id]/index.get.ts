@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
       ? db.from('folders').select('id, name').in('id', folder.ancestor_ids)
       : Promise.resolve({ data: [] as any[] }),
     db.from('folders')
-      .select('id, name, created_at, updated_at')
+      .select('id, name, owner_id, created_at, updated_at')
       .eq('parent_id', folderId).is('deleted_at', null)
       .order('name'),
     db.from('files')
@@ -56,6 +56,24 @@ export default defineEventHandler(async (event) => {
     .filter(Boolean)
     .map((r: any) => ({ id: r.id, name: r.name }))
 
+  // Who uploaded what. One lookup for every distinct owner in the listing
+  // rather than a join per row, and it is the same handful of people in
+  // practice.
+  const ownerIds = [...new Set([
+    ...(folders ?? []).map((f: any) => f.owner_id),
+    ...(files ?? []).map((f: any) => f.owner_id),
+  ].filter(Boolean))]
+
+  const { data: owners } = ownerIds.length
+    ? await db.from('profiles').select('id, email, full_name, avatar_url').in('id', ownerIds)
+    : { data: [] as any[] }
+
+  const ownerById = new Map((owners ?? []).map((o: any) => [o.id, o]))
+  const withOwner = (row: any) => ({
+    ...row,
+    owner: ownerById.get(row.owner_id) ?? null,
+  })
+
   const sizeByFolder = new Map<string, { size: number, files: number }>(
     (childSizes ?? []).map((r: any) => [
       r.folder_id as string,
@@ -64,6 +82,45 @@ export default defineEventHandler(async (event) => {
   )
 
   const total = (ownSize as any)?.[0]
+
+  // Folders shared with this user by email, surfaced only at their own root so
+  // a non-admin lands somewhere useful instead of an empty drive. Only
+  // top-level shares are listed; descendants are reached by navigating in.
+  let sharedWithMe: any[] = []
+  if (folder.parent_id === null && user.email) {
+    const { data: shares } = await db
+      .from('folder_shares')
+      .select('folder_id, permission, folders!inner(id, name, owner_id, deleted_at, created_at, updated_at)')
+      .eq('audience', 'email')
+      .eq('email', user.email)
+      .is('revoked_at', null)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+
+    const owned = new Set<string>()
+    for (const row of shares ?? []) {
+      const f: any = (row as any).folders
+      if (!f || f.deleted_at || f.owner_id === user.id || owned.has(f.id)) continue
+      owned.add(f.id)
+      sharedWithMe.push({
+        id: f.id,
+        name: f.name,
+        permission: (row as any).permission,
+        created_at: f.created_at,
+        updated_at: f.updated_at,
+        size_bytes: 0,
+        file_count: 0,
+      })
+    }
+
+    if (sharedWithMe.length) {
+      const sizes = await Promise.all(sharedWithMe.map(f =>
+        rlsDb.rpc('folder_size', { p_folder_id: f.id })))
+      sharedWithMe = sharedWithMe.map((f, i) => {
+        const row = (sizes[i]?.data as any)?.[0]
+        return { ...f, size_bytes: Number(row?.size_bytes ?? 0), file_count: Number(row?.file_count ?? 0) }
+      })
+    }
+  }
 
   return {
     permission,
@@ -75,12 +132,13 @@ export default defineEventHandler(async (event) => {
       fileCount: Number(total?.file_count ?? 0),
     },
     breadcrumbs,
-    folders: (folders ?? []).map((f: any) => ({
+    folders: (folders ?? []).map((f: any) => withOwner({
       ...f,
       size_bytes: sizeByFolder.get(f.id)?.size ?? 0,
       file_count: sizeByFolder.get(f.id)?.files ?? 0,
     })),
-    files: files ?? [],
+    files: (files ?? []).map(withOwner),
+    sharedWithMe,
     isRoot: folder.parent_id === null,
   }
 })

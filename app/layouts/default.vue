@@ -19,13 +19,14 @@ async function signOut() {
   <NLayout position="absolute">
     <NLayoutHeader
       bordered
-      :style="{ padding: '0 20px', height: '56px', display: 'flex', alignItems: 'center', backgroundColor: headerBg }"
+      class="hdr"
+      :style="{ backgroundColor: headerBg }"
     >
       <NSpace
         align="center"
         justify="space-between"
         :wrap="false"
-        style="width: 100%"
+        class="hdr-inner"
       >
         <NuxtLink
           to="/drive"
@@ -40,7 +41,7 @@ async function signOut() {
           <ThemeToggle />
           <NText
             depth="3"
-            style="font-size: 13px"
+            class="email"
           >
             {{ user?.email }}
           </NText>
@@ -57,9 +58,32 @@ async function signOut() {
     <NLayout
       position="absolute"
       style="top: 56px"
-      content-style="padding: 24px"
+      class="content"
+      content-class="content-inner"
     >
       <slot />
     </NLayout>
   </NLayout>
 </template>
+
+<style scoped>
+.hdr {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+}
+.hdr-inner { width: 100%; min-width: 0; }
+:deep(.content-inner) { padding: 24px; }
+@media (max-width: 760px) {
+  :deep(.content-inner) { padding: 14px 12px 32px; }
+}
+.email { font-size: 13px; }
+
+/* The email is the first thing to go: the logo identifies the app and the
+   sign-out control has to stay reachable. */
+@media (max-width: 720px) {
+  .hdr { padding: 0 12px; }
+  .email { display: none; }
+}
+</style>

@@ -412,6 +412,14 @@ export type Database = {
         Args: { p_ext: string; p_mime: string }
         Returns: string
       }
+      share_child_sizes: {
+        Args: { p_parent_id: string }
+        Returns: {
+          file_count: number
+          folder_id: string
+          size_bytes: number
+        }[]
+      }
     }
     Enums: {
       file_status: "pending" | "ready" | "failed"

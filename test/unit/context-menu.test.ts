@@ -1,0 +1,64 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * The context menu is built in one place and handled in another, and nothing
+ * ties them together: a `case 'details':` with no option that emits
+ * `key: 'details'` is dead code, and an option whose key no handler matches is
+ * a menu entry that does nothing when clicked.
+ *
+ * Exactly that shipped — the Details handler and modal were wired up, but the
+ * line that put "Details…" in the menu was lost to a stale edit anchor, so the
+ * feature was invisible while looking complete in the source.
+ *
+ * A source-level check rather than a mounted one: menuOptions depends on
+ * fetched data, permissions and selection state, so covering every branch by
+ * mounting costs far more than reading the two lists.
+ */
+const SOURCE = resolve(__dirname, '../../app/pages/drive/[[id]].vue')
+const src = readFileSync(SOURCE, 'utf8')
+
+function section(startMarker: string, endMarker: string): string {
+  const start = src.indexOf(startMarker)
+  const end = src.indexOf(endMarker, start)
+  expect(start, `missing ${startMarker}`).toBeGreaterThan(-1)
+  expect(end, `missing ${endMarker}`).toBeGreaterThan(start)
+  return src.slice(start, end)
+}
+
+const optionsBlock = section('const menuOptions', 'function onMenuSelect')
+const handlerBlock = section('function onMenuSelect', '// ── bulk actions')
+
+const offered = new Set(
+  [...optionsBlock.matchAll(/key:\s*'([a-z-]+)'/g)].map(m => m[1]!),
+)
+const handled = new Set(
+  [...handlerBlock.matchAll(/case\s*'([a-z-]+)':/g)].map(m => m[1]!),
+)
+
+// Keys that intentionally do nothing when clicked.
+const INERT = new Set(['noop', 'd1'])
+
+describe('context menu', () => {
+  it('reads both lists', () => {
+    expect(offered.size).toBeGreaterThan(4)
+    expect(handled.size).toBeGreaterThan(4)
+  })
+
+  it('offers a Details entry', () => {
+    // The specific regression: handler present, menu entry missing.
+    expect(offered.has('details')).toBe(true)
+    expect(handled.has('details')).toBe(true)
+  })
+
+  it('every handled action is actually reachable from the menu', () => {
+    const unreachable = [...handled].filter(k => !offered.has(k))
+    expect(unreachable, 'handled but never offered — dead code').toEqual([])
+  })
+
+  it('every menu entry does something when clicked', () => {
+    const inert = [...offered].filter(k => !handled.has(k) && !INERT.has(k))
+    expect(inert, 'offered but unhandled — clicking does nothing').toEqual([])
+  })
+})

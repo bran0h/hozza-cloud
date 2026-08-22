@@ -46,7 +46,7 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
   }
 
   const mimeType = resolveMimeType(body.name, body.mimeType)
-  const name = await uniqueName(db, folderId, body.name)
+  const name = await uniqueNameInFolder(db, folderId, body.name)
 
   const { data: file, error } = await db
     .from('files')
@@ -79,20 +79,3 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
     expiresIn: PRESIGN_TTL.upload,
   }
 })
-
-/** `report.pdf` → `report (2).pdf`, matching the unique index on (folder, name). */
-async function uniqueName(db: any, folderId: string, wanted: string): Promise<string> {
-  const { data } = await db
-    .from('files').select('name').eq('folder_id', folderId).is('deleted_at', null)
-  const taken = new Set<string>((data ?? []).map((r: any) => r.name.toLowerCase()))
-  if (!taken.has(wanted.toLowerCase())) return wanted
-
-  const dot = wanted.lastIndexOf('.')
-  const stem = dot > 0 ? wanted.slice(0, dot) : wanted
-  const ext = dot > 0 ? wanted.slice(dot) : ''
-  for (let i = 2; i < 1000; i++) {
-    const candidate = `${stem} (${i})${ext}`
-    if (!taken.has(candidate.toLowerCase())) return candidate
-  }
-  return `${stem} (${Date.now()})${ext}`
-}

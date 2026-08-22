@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NEllipsis, NText } from 'naive-ui'
+import { NEllipsis, NText, NTooltip } from 'naive-ui'
 import { formatBytes, formatDateTime, formatFileType } from '~/utils/format'
 
 const props = defineProps<{
@@ -12,6 +12,7 @@ const props = defineProps<{
     file_count?: number
     preview_status?: string
     status?: string
+    owner?: { full_name?: string | null, email?: string | null, avatar_url?: string | null } | null
     created_at: string
     updated_at: string
   }
@@ -40,6 +41,8 @@ const typeLabel = computed(() => {
 // public.folder_child_sizes.
 const sizeLabel = computed(() => formatBytes(props.item.size_bytes ?? 0))
 const isPending = computed(() => props.item.status === 'pending')
+const ownerLabel = computed(() =>
+  props.item.owner?.full_name || props.item.owner?.email || '—')
 </script>
 
 <template>
@@ -80,6 +83,25 @@ const isPending = computed(() => props.item.status === 'pending')
         {{ typeLabel }}
       </NText>
     </div>
+    <div class="cell owner">
+      <NTooltip
+        v-if="item.owner?.email"
+        :delay="500"
+      >
+        <template #trigger>
+          <NText depth="3">
+            {{ ownerLabel }}
+          </NText>
+        </template>
+        {{ item.owner.email }}
+      </NTooltip>
+      <NText
+        v-else
+        depth="3"
+      >
+        {{ ownerLabel }}
+      </NText>
+    </div>
     <div class="cell size">
       <NText depth="3">
         {{ sizeLabel }}
@@ -101,7 +123,7 @@ const isPending = computed(() => props.item.status === 'pending')
 <style scoped>
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 130px 90px 160px 160px;
+  grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px 150px;
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
@@ -122,11 +144,25 @@ const isPending = computed(() => props.item.status === 'pending')
 .icon, .thumb { width: 24px; height: 24px; flex: none; }
 .thumb { object-fit: cover; border-radius: 4px; }
 .size { text-align: right; font-variant-numeric: tabular-nums; }
+.owner { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .date { font-variant-numeric: tabular-nums; }
 
 /* Drop the least useful columns first as the viewport narrows, rather than
    letting the name — the only column you actually navigate by — get crushed. */
-@media (max-width: 1100px) { .row { grid-template-columns: minmax(0, 1fr) 130px 90px 160px } .date:last-child { display: none } }
-@media (max-width: 860px)  { .row { grid-template-columns: minmax(0, 1fr) 130px 90px } .date { display: none } }
-@media (max-width: 620px)  { .row { grid-template-columns: minmax(0, 1fr) 90px } .type { display: none } }
+@media (max-width: 1300px) {
+  .row { grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px; }
+  .date:last-child { display: none; }
+}
+@media (max-width: 1080px) {
+  .row { grid-template-columns: minmax(0, 1fr) 120px 140px 88px; }
+  .date { display: none; }
+}
+@media (max-width: 840px) {
+  .row { grid-template-columns: minmax(0, 1fr) 140px 88px; }
+  .type { display: none; }
+}
+@media (max-width: 620px) {
+  .row { grid-template-columns: minmax(0, 1fr) 88px; }
+  .owner { display: none; }
+}
 </style>

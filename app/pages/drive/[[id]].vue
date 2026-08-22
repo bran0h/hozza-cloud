@@ -1,10 +1,25 @@
 <script setup lang="ts">
 import type { DropdownOption } from 'naive-ui'
 import {
-  NBreadcrumb, NBreadcrumbItem, NButton, NButtonGroup, NDropdown, NEmpty,
-  NInput, NModal, NSpace, NSpin, NText, NTooltip, useDialog, useMessage,
+  NBreadcrumb,
+  NBreadcrumbItem,
+  NButton,
+  NButtonGroup,
+  NDropdown,
+  NEmpty,
+  NInput,
+  NModal,
+  NSpace,
+  NSpin,
+  NText,
+  useDialog,
+  useMessage,
 } from 'naive-ui'
-import { SORT_LABELS, type SortKey, sortItems } from '~/composables/useDrivePrefs'
+import {
+  SORT_LABELS,
+  type SortKey,
+  sortItems,
+} from '~/composables/useDrivePrefs'
 import type { SelectableItem } from '~/composables/useSelection'
 import type { FileRow, FolderRow } from '~~/shared/types'
 
@@ -28,17 +43,32 @@ const { data, pending, error, refresh } = await useFetch(
 await loadIcons()
 useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
-const canWrite = computed(() => data.value?.permission === 'owner' || data.value?.permission === 'upload')
+const canWrite = computed(
+  () =>
+    data.value?.permission === 'owner' || data.value?.permission === 'upload',
+)
 const isOwner = computed(() => data.value?.permission === 'owner')
-const isEmpty = computed(() => !data.value?.folders.length && !data.value?.files.length)
+const isEmpty = computed(
+  () => !data.value?.folders.length && !data.value?.files.length,
+)
 
 // Folders always precede files, and each group is sorted independently — the
 // alternative (one mixed list) makes a folder impossible to find once a
 // directory has more than a screenful of files in it.
 const sortedFolders = computed(() =>
-  sortItems<FolderRow>((data.value?.folders ?? []) as FolderRow[], sortKey.value, sortDir.value))
+  sortItems<FolderRow>(
+    (data.value?.folders ?? []) as FolderRow[],
+    sortKey.value,
+    sortDir.value,
+  ),
+)
 const sortedFiles = computed(() =>
-  sortItems<FileRow>((data.value?.files ?? []) as FileRow[], sortKey.value, sortDir.value))
+  sortItems<FileRow>(
+    (data.value?.files ?? []) as FileRow[],
+    sortKey.value,
+    sortDir.value,
+  ),
+)
 
 // ── selection ───────────────────────────────────────────────────────────────
 // Displayed order, so Shift-click extends across what the user actually sees.
@@ -75,30 +105,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 const canModifySelection = computed(() => {
   if (!canWrite.value || selection.isEmpty.value || !data.value) return false
   if (isOwner.value) return true
-  return selection.fileIds.value.length === selection.count.value
+  return (
+    selection.fileIds.value.length === selection.count.value
     && selection.fileIds.value.every((id) => {
       const f = data.value!.files.find((x: any) => x.id === id)
       return f?.owner_id === user.value?.id
     })
+  )
 })
 
-const selectedFolder = computed(() =>
-  data.value?.folders.find((f: any) => f.id === selection.only.value) ?? null)
-const selectedFile = computed(() =>
-  data.value?.files.find((f: any) => f.id === selection.only.value) ?? null)
-
-const sortOptions = computed<DropdownOption[]>(() =>
-  (Object.keys(SORT_LABELS) as SortKey[]).map(key => ({
-    label: SORT_LABELS[key],
-    key,
-    icon: key === sortKey.value ? () => h('span', { style: 'font-size:12px' }, '✓') : undefined,
-  })),
+const selectedFolder = computed(
+  () =>
+    data.value?.folders.find((f: any) => f.id === selection.only.value) ?? null,
+)
+const selectedFile = computed(
+  () =>
+    data.value?.files.find((f: any) => f.id === selection.only.value) ?? null,
 )
 
 /** Columns in the list header, in render order. */
 const COLUMNS: Array<{ key: SortKey, cls: string }> = [
   { key: 'name', cls: 'col-name' },
   { key: 'type', cls: 'col-type' },
+  { key: 'owner', cls: 'col-owner' },
   { key: 'size', cls: 'col-size' },
   { key: 'created', cls: 'col-date' },
   { key: 'modified', cls: 'col-date last' },
@@ -124,7 +153,8 @@ function pickFiles() {
 
 function onPicked(e: Event) {
   const input = e.target as HTMLInputElement
-  if (input.files?.length && data.value) enqueue(input.files, data.value.folder.id)
+  if (input.files?.length && data.value)
+    enqueue(input.files, data.value.folder.id)
   input.value = ''
 }
 
@@ -153,33 +183,46 @@ function onDragLeave() {
 }
 
 // refresh the listing once the queue drains
-watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) => {
-  if (now > before) refresh()
-})
+watch(
+  () => uploads.value.filter(u => u.state === 'done').length,
+  (now, before) => {
+    if (now > before) refresh()
+  },
+)
 
 // ── new folder ──────────────────────────────────────────────────────────────
 const showNewFolder = ref(false)
-const newFolderName = ref('')
-const creating = ref(false)
 
-async function createFolder() {
-  if (!newFolderName.value.trim() || !data.value) return
-  creating.value = true
-  try {
-    await $fetch('/api/folders', {
-      method: 'POST',
-      body: { parentId: data.value.folder.id, name: newFolderName.value.trim() },
-    })
-    showNewFolder.value = false
-    newFolderName.value = ''
-    await refresh()
-  }
-  catch (e: any) {
-    message.error(e?.data?.message ?? 'Could not create the folder')
-  }
-  finally {
-    creating.value = false
-  }
+async function onFolderCreated() {
+  await refresh()
+}
+
+// ── details ─────────────────────────────────────────────────────────────────
+const showDetails = ref(false)
+const detailsTarget = ref<{ id: string, kind: 'folder' | 'file' } | null>(null)
+
+function openDetails() {
+  const id = selection.only.value
+  if (!id) return
+  detailsTarget.value = { id, kind: selectedFolder.value ? 'folder' : 'file' }
+  showDetails.value = true
+}
+
+// ── sharing ─────────────────────────────────────────────────────────────────
+const showShare = ref(false)
+const shareTarget = ref<{ id: string, name: string } | null>(null)
+
+function openShare(target?: { id: string, name: string }) {
+  // Sharing a selected subfolder, or the folder you are currently looking at.
+  shareTarget.value
+    = target
+      ?? (selectedFolder.value
+        ? { id: selectedFolder.value.id, name: selectedFolder.value.name }
+        : null)
+      ?? (data.value
+        ? { id: data.value.folder.id, name: data.value.folder.name }
+        : null)
+  if (shareTarget.value) showShare.value = true
 }
 
 // ── context menu ────────────────────────────────────────────────────────────
@@ -193,7 +236,8 @@ function openContextMenu(e: MouseEvent, id?: string) {
   else {
     // Cards stop propagation, but guard here too: a bubbled event would clear
     // the selection and swap the item menu for the background one.
-    if ((e.target as HTMLElement | null)?.closest('[data-browser-item]')) return
+    if ((e.target as HTMLElement | null)?.closest('[data-browser-item]'))
+      return
     selection.clear()
   }
 
@@ -210,30 +254,70 @@ function openContextMenu(e: MouseEvent, id?: string) {
 const menuOptions = computed<DropdownOption[]>(() => {
   const n = selection.count.value
 
+  // Background click: acts on the folder you are looking at. Sorting lives
+  // here because grid view has no column headers to click, and the toolbar is
+  // deliberately kept to upload / new folder / view.
   if (!n) {
-    return canWrite.value
-      ? [
-          { label: 'Upload files', key: 'upload' },
-          { label: 'New folder', key: 'new-folder' },
-        ]
-      : [{ label: 'Nothing to do here', key: 'noop', disabled: true }]
+    return [
+      ...(canWrite.value
+        ? [
+            { label: 'Upload files', key: 'upload' },
+            { label: 'New folder', key: 'new-folder' },
+          ]
+        : []),
+      ...(isOwner.value ? [{ label: 'Share this folder…', key: 'share' }] : []),
+      ...(canWrite.value || isOwner.value ? [{ type: 'divider', key: 'd0' }] : []),
+      {
+        label: `Sort by ${SORT_LABELS[sortKey.value].toLowerCase()}`,
+        key: 'sort',
+        children: [
+          ...(Object.keys(SORT_LABELS) as SortKey[]).map(k => ({
+            label: k === sortKey.value ? `${SORT_LABELS[k]} ✓` : SORT_LABELS[k],
+            key: `sort:${k}`,
+          })),
+          { type: 'divider', key: 'd-sort' },
+          {
+            label: sortDir.value === 'asc' ? 'Descending' : 'Ascending',
+            key: 'sort-reverse',
+          },
+        ],
+      },
+      {
+        label: view.value === 'grid' ? 'Switch to list view' : 'Switch to grid view',
+        key: 'toggle-view',
+      },
+    ]
   }
 
   const options: DropdownOption[] = []
   if (n === 1) {
     options.push({ label: 'Open', key: 'open' })
-    if (selectedFile.value) options.push({ label: 'Download', key: 'download' })
+    if (selectedFile.value)
+      options.push({ label: 'Download', key: 'download' })
+    options.push({ label: 'Details…', key: 'details' })
   }
   else {
     const files = selection.fileIds.value.length
-    if (files) options.push({ label: `Download ${files} file${files === 1 ? '' : 's'}`, key: 'download' })
+    if (files)
+      options.push({
+        label: `Download ${files} file${files === 1 ? '' : 's'}`,
+        key: 'download',
+      })
+  }
+  if (isOwner.value && n === 1 && selectedFolder.value) {
+    options.push({ label: 'Share…', key: 'share' })
   }
   if (canModifySelection.value) {
     if (options.length) options.push({ type: 'divider', key: 'd1' })
     if (n === 1) options.push({ label: 'Rename', key: 'rename' })
-    options.push({ label: n === 1 ? 'Move to trash' : `Move ${n} items to trash`, key: 'delete' })
+    options.push({
+      label: n === 1 ? 'Move to trash' : `Move ${n} items to trash`,
+      key: 'delete',
+    })
   }
-  return options.length ? options : [{ label: 'Nothing to do', key: 'noop', disabled: true }]
+  return options.length
+    ? options
+    : [{ label: 'Nothing to do', key: 'noop', disabled: true }]
 })
 
 function onMenuSelect(key: string) {
@@ -245,6 +329,12 @@ function onMenuSelect(key: string) {
       break
     case 'download':
       downloadSelection()
+      break
+    case 'details':
+      openDetails()
+      break
+    case 'share':
+      openShare()
       break
     case 'rename':
       startRename()
@@ -258,6 +348,15 @@ function onMenuSelect(key: string) {
     case 'new-folder':
       showNewFolder.value = true
       break
+    case 'sort-reverse':
+      toggleDir()
+      break
+    case 'toggle-view':
+      view.value = view.value === 'grid' ? 'list' : 'grid'
+      break
+    default:
+      // `sort:<key>` from the submenu.
+      if (key.startsWith('sort:')) setSort(key.slice(5) as SortKey)
   }
 }
 
@@ -266,24 +365,42 @@ function downloadSelection() {
   const ids = selection.fileIds.value
   if (!ids.length) return
   if (ids.length > 1) {
-    message.info(`Starting ${ids.length} downloads — your browser may ask to allow them.`)
+    message.info(
+      `Starting ${ids.length} downloads — your browser may ask to allow them.`,
+    )
   }
   // Stagger the window.open calls: fired in a tight loop most browsers treat
   // everything after the first as a blocked popup.
   ids.forEach((id, i) => {
-    setTimeout(() => window.open(`/api/files/${id}/url?download=1`, '_blank', 'noopener'), i * 250)
+    setTimeout(
+      () =>
+        window.open(`/api/files/${id}/url?download=1`, '_blank', 'noopener'),
+      i * 250,
+    )
   })
 }
 
 // ── rename / delete ─────────────────────────────────────────────────────────
-const renaming = ref<{ kind: 'file' | 'folder', id: string, name: string } | null>(null)
+const renaming = ref<{
+  kind: 'file' | 'folder'
+  id: string
+  name: string
+} | null>(null)
 
 function startRename() {
   if (selectedFolder.value) {
-    renaming.value = { kind: 'folder', id: selectedFolder.value.id, name: selectedFolder.value.name }
+    renaming.value = {
+      kind: 'folder',
+      id: selectedFolder.value.id,
+      name: selectedFolder.value.name,
+    }
   }
   else if (selectedFile.value) {
-    renaming.value = { kind: 'file', id: selectedFile.value.id, name: selectedFile.value.name }
+    renaming.value = {
+      kind: 'file',
+      id: selectedFile.value.id,
+      name: selectedFile.value.name,
+    }
   }
 }
 
@@ -307,9 +424,10 @@ function confirmDelete() {
   const n = selection.count.value
   if (!n) return
 
-  const label = n === 1
-    ? `"${selectedFolder.value?.name ?? selectedFile.value?.name}"`
-    : `${n} items`
+  const label
+    = n === 1
+      ? `"${selectedFolder.value?.name ?? selectedFile.value?.name}"`
+      : `${n} items`
   const warnsAboutContents = selection.folderIds.value.length > 0
 
   dialog.warning({
@@ -321,10 +439,16 @@ function confirmDelete() {
     negativeText: 'Cancel',
     onPositiveClick: async () => {
       try {
-        const res = await $fetch<{ skipped: Array<{ reason: string }> }>('/api/items/delete', {
-          method: 'POST',
-          body: { folderIds: selection.folderIds.value, fileIds: selection.fileIds.value },
-        })
+        const res = await $fetch<{ skipped: Array<{ reason: string }> }>(
+          '/api/items/delete',
+          {
+            method: 'POST',
+            body: {
+              folderIds: selection.folderIds.value,
+              fileIds: selection.fileIds.value,
+            },
+          },
+        )
         if (res.skipped.length) {
           message.warning(`${res.skipped.length} item(s) could not be deleted`)
         }
@@ -352,7 +476,11 @@ function confirmDelete() {
       v-if="error"
       class="center"
     >
-      <NEmpty :description="(error as any)?.data?.message ?? 'Could not open this folder'" />
+      <NEmpty
+        :description="
+          (error as any)?.data?.message ?? 'Could not open this folder'
+        "
+      />
     </div>
 
     <template v-else>
@@ -374,40 +502,10 @@ function confirmDelete() {
         </NBreadcrumb>
 
         <NSpace
-          :wrap="false"
           size="small"
+          align="center"
+          class="actions"
         >
-          <NDropdown
-            trigger="click"
-            :options="sortOptions"
-            @select="(k: any) => (sortKey = k)"
-          >
-            <NButton
-              size="small"
-              quaternary
-            >
-              Sort: {{ SORT_LABELS[sortKey] }}
-            </NButton>
-          </NDropdown>
-
-          <NTooltip :delay="400">
-            <template #trigger>
-              <NButton
-                size="small"
-                quaternary
-                :aria-label="sortDir === 'asc' ? 'Sort descending' : 'Sort ascending'"
-                @click="toggleDir"
-              >
-                <span
-                  class="dir"
-                  :class="{ desc: sortDir === 'desc' }"
-                  aria-hidden="true"
-                >↑</span>
-              </NButton>
-            </template>
-            {{ sortDir === 'asc' ? 'Ascending' : 'Descending' }}
-          </NTooltip>
-
           <NButtonGroup size="small">
             <NButton
               :type="view === 'grid' ? 'primary' : 'default'"
@@ -490,39 +588,6 @@ function confirmDelete() {
             </NButton>
           </NButtonGroup>
 
-          <template v-if="selection.count.value">
-            <NText
-              depth="3"
-              class="selcount"
-            >
-              {{ selection.count.value }} selected
-            </NText>
-            <NButton
-              v-if="selection.fileIds.value.length"
-              size="small"
-              @click="downloadSelection"
-            >
-              Download
-            </NButton>
-          </template>
-          <template v-if="selection.count.value === 1 && canModifySelection">
-            <NButton
-              size="small"
-              @click="startRename"
-            >
-              Rename
-            </NButton>
-          </template>
-          <template v-if="selection.count.value && canModifySelection">
-            <NButton
-              size="small"
-              type="error"
-              ghost
-              @click="confirmDelete"
-            >
-              Delete
-            </NButton>
-          </template>
           <NButton
             v-if="canWrite"
             size="small"
@@ -552,7 +617,11 @@ function confirmDelete() {
         v-else-if="isEmpty"
         class="center"
       >
-        <NEmpty :description="canWrite ? 'Drop files here to upload' : 'This folder is empty'">
+        <NEmpty
+          :description="
+            canWrite ? 'Drop files here to upload' : 'This folder is empty'
+          "
+        >
           <template
             v-if="canWrite"
             #extra
@@ -568,6 +637,31 @@ function confirmDelete() {
       </div>
 
       <template v-else>
+        <!-- Folders other people shared with this account, shown at their
+             own root so a non-admin lands somewhere useful. -->
+        <section
+          v-if="data?.isRoot && data?.sharedWithMe?.length"
+          class="section"
+        >
+          <NText
+            depth="3"
+            class="label"
+          >
+            Shared with me
+          </NText>
+          <div class="grid">
+            <BrowserFolderCard
+              v-for="f in data.sharedWithMe"
+              :key="f.id"
+              :folder="f"
+              :selected="selection.has(f.id)"
+              @select="selection.handleClick(f.id, $event)"
+              @open="openFolder(f.id)"
+              @contextmenu="openContextMenu($event, f.id)"
+            />
+          </div>
+        </section>
+
         <!-- Grid -->
         <template v-if="view === 'grid'">
           <section
@@ -629,7 +723,13 @@ function confirmDelete() {
               type="button"
               class="col-btn"
               :class="[c.cls, { active: sortKey === c.key }]"
-              :aria-sort="sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'"
+              :aria-sort="
+                sortKey === c.key
+                  ? sortDir === 'asc'
+                    ? 'ascending'
+                    : 'descending'
+                  : 'none'
+              "
               @click="setSort(c.key)"
             >
               {{ SORT_LABELS[c.key] }}
@@ -681,22 +781,12 @@ function confirmDelete() {
       @change="onPicked"
     >
 
-    <NModal
+    <BrowserNewFolderModal
+      v-if="data"
       v-model:show="showNewFolder"
-      preset="dialog"
-      title="New folder"
-      positive-text="Create"
-      negative-text="Cancel"
-      :loading="creating"
-      @positive-click="createFolder"
-    >
-      <NInput
-        v-model:value="newFolderName"
-        placeholder="Folder name"
-        autofocus
-        @keydown.enter="createFolder"
-      />
-    </NModal>
+      :parent-id="data.folder.id"
+      @created="onFolderCreated"
+    />
 
     <NModal
       :show="!!renaming"
@@ -704,7 +794,7 @@ function confirmDelete() {
       title="Rename"
       positive-text="Save"
       negative-text="Cancel"
-      @update:show="v => !v && (renaming = null)"
+      @update:show="(v) => !v && (renaming = null)"
       @positive-click="commitRename"
     >
       <NInput
@@ -726,21 +816,56 @@ function confirmDelete() {
       @clickoutside="menu.show = false"
     />
 
+    <BrowserDetailsModal
+      v-model:show="showDetails"
+      :target="detailsTarget"
+    />
+
+    <ShareModal
+      v-if="shareTarget"
+      v-model:show="showShare"
+      :folder-id="shareTarget.id"
+      :folder-name="shareTarget.name"
+    />
+
     <BrowserUploadQueue />
   </div>
 </template>
 
 <style scoped>
-.browser { position: relative; min-height: calc(100vh - 104px); }
-/* Chrome is for clicking, not reading — but leave form fields selectable. */
-.toolbar, .label, .dropzone { user-select: none; -webkit-user-select: none; }
-.toolbar :where(input, textarea) { user-select: text; -webkit-user-select: text; }
-.toolbar {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
+.browser {
+  position: relative;
+  min-height: calc(100vh - 104px);
 }
-.section { margin-bottom: 28px; }
-.label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
+/* Chrome is for clicking, not reading — but leave form fields selectable. */
+.toolbar,
+.label,
+.dropzone {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.toolbar :where(input, textarea) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.section {
+  margin-bottom: 28px;
+}
+.label {
+  display: block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 10px;
+}
 /*
  * auto-fill + minmax rather than fixed breakpoints: the column count then
  * follows the actual available width continuously, so it stays right at any
@@ -751,24 +876,37 @@ function confirmDelete() {
   grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
   gap: 14px;
 }
-@media (max-width: 700px) { .grid { --card-min: 132px; gap: 10px; } }
-@media (min-width: 1800px) { .grid { --card-min: 190px; } }
+@media (max-width: 700px) {
+  .grid {
+    --card-min: 132px;
+    gap: 10px;
+  }
+}
+@media (min-width: 1800px) {
+  .grid {
+    --card-min: 190px;
+  }
+}
 
 /* Column widths mirror ItemRow.vue — they must stay in step or the header
    drifts out of alignment with the rows beneath it. */
-.list { display: flex; flex-direction: column; gap: 2px; }
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .list-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 130px 90px 160px 160px;
+  grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px 150px;
   gap: 12px;
   padding: 0 12px 8px;
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: .04em;
-  opacity: .55;
+  letter-spacing: 0.04em;
+  opacity: 0.55;
   user-select: none;
   -webkit-user-select: none;
-  border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, .18));
+  border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.18));
   margin-bottom: 6px;
 }
 .col-btn {
@@ -788,32 +926,75 @@ function confirmDelete() {
   gap: 4px;
   min-width: 0;
 }
-.col-btn:hover { background: rgba(128, 128, 128, .14); }
-.col-btn:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
-.col-btn.active { opacity: 1; font-weight: 600; }
-.col-size { justify-content: flex-end; text-align: right; }
-.selcount { font-size: 12px; white-space: nowrap; }
+.col-btn:hover {
+  background: rgba(128, 128, 128, 0.14);
+}
+.col-btn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+.col-btn.active {
+  opacity: 1;
+  font-weight: 600;
+}
+.col-size {
+  justify-content: flex-end;
+  text-align: right;
+}
+.selcount {
+  font-size: 12px;
+  white-space: nowrap;
+}
 @media (max-width: 1100px) {
-  .list-head { grid-template-columns: minmax(0, 1fr) 130px 90px 160px; }
-  .col-date.last { display: none; }
+  .list-head {
+    grid-template-columns: minmax(0, 1fr) 130px 90px 160px;
+  }
+  .col-date.last {
+    display: none;
+  }
 }
 @media (max-width: 860px) {
-  .list-head { grid-template-columns: minmax(0, 1fr) 130px 90px; }
-  .col-date { display: none; }
+  .list-head {
+    grid-template-columns: minmax(0, 1fr) 130px 90px;
+  }
+  .col-date {
+    display: none;
+  }
 }
 @media (max-width: 620px) {
-  .list-head { grid-template-columns: minmax(0, 1fr) 90px; }
-  .col-type { display: none; }
+  .list-head {
+    grid-template-columns: minmax(0, 1fr) 90px;
+  }
+  .col-type {
+    display: none;
+  }
 }
 
-.dir { display: inline-block; transition: transform .18s ease; font-size: 13px; line-height: 1; }
-.dir.desc { transform: rotate(180deg); }
-.center { display: grid; place-items: center; padding: 64px 0; }
+.dir {
+  display: inline-block;
+  transition: transform 0.18s ease;
+  font-size: 13px;
+  line-height: 1;
+}
+.dir.desc {
+  transform: rotate(180deg);
+}
+.center {
+  display: grid;
+  place-items: center;
+  padding: 64px 0;
+}
 .dropzone {
-  position: absolute; inset: 0; z-index: 400;
-  display: grid; place-items: center;
-  border: 2px dashed #3b82f6; border-radius: 12px;
-  background: rgba(59, 130, 246, .08);
-  font-size: 15px; font-weight: 500; pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #3b82f6;
+  border-radius: 12px;
+  background: rgba(59, 130, 246, 0.08);
+  font-size: 15px;
+  font-weight: 500;
+  pointer-events: none;
 }
 </style>

@@ -246,6 +246,15 @@ const nestedHtml = await nested.text()
 check('nested folder page renders', nested.status === 200 && !/Server Error/.test(nestedHtml),
   `HTTP ${nested.status}`)
 
+// The action group used to be :wrap="false", which pushed the Upload button off
+// the right edge of a phone screen. naive-ui emits the nowrap inline, so the
+// rendered style is the thing to assert on.
+const actionsStyle = (html.match(/class="[^"]*\bactions\b[^"]*"[^>]*style="([^"]*)"/) || [])[1] ?? ''
+check('toolbar actions are allowed to wrap on narrow screens',
+  !/flex-wrap:\s*nowrap/.test(actionsStyle), actionsStyle || '(no inline style)')
+check('page uses the responsive content padding hook',
+  /content-inner/.test(html), 'content-inner class present')
+
 // ── list view + sorting ─────────────────────────────────────────────────────
 // Seed a few names that expose naive string sorting: "b 10" must come after
 // "b 9", not before it.
@@ -382,6 +391,259 @@ check('deleting a folder takes its whole subtree', r.body?.deletedDescendants ==
 
 r = await api(`/api/folders/${cascadeChild.id}`)
 check('a descendant of a deleted folder is gone', r.status === 404, `HTTP ${r.status}`)
+
+// ── sharing ─────────────────────────────────────────────────────────────────
+const shareFolder = (await api('/api/folders', {
+  method: 'POST',
+  body: JSON.stringify({ parentId: rootId, name: 'Shared' }),
+})).body
+const shareChild = (await api('/api/folders', {
+  method: 'POST',
+  body: JSON.stringify({ parentId: shareFolder.id, name: 'Inside' }),
+})).body
+
+const st = await api(`/api/folders/${shareFolder.id}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ name: 'shared.png', sizeBytes: png.length, mimeType: 'image/png' }),
+})
+trackFile(st.body.fileId)
+await fetch(st.body.uploadUrl, { method: 'PUT', body: png, headers: st.body.headers })
+await api(`/api/files/${st.body.fileId}/complete`, { method: 'POST', body: '{}' })
+
+r = await api(`/api/folders/${shareFolder.id}/shares`, {
+  method: 'POST',
+  body: JSON.stringify({ audience: 'public', permission: 'read' }),
+})
+check('creates a public link', r.status === 200 && !!r.body?.token, `HTTP ${r.status}`)
+const readToken = r.body?.token
+check('token is long and random', (readToken?.length ?? 0) >= 40, `${readToken?.length} chars`)
+
+// Anonymous from here on — no cookie at all.
+const anon = async (path, opts = {}) => {
+  const res = await fetch(BASE + path, { redirect: 'manual', ...opts,
+    headers: { 'content-type': 'application/json', ...(opts.headers || {}) } })
+  let body = null
+  if ((res.headers.get('content-type') || '').includes('json')) body = await res.json().catch(() => null)
+  return { status: res.status, body, headers: res.headers }
+}
+
+let a = await anon(`/api/share/${readToken}`)
+check('anonymous visitor can open a public link', a.status === 200, `HTTP ${a.status}`)
+check('share listing shows the shared folder contents',
+  a.body?.files?.some(f => f.name === 'shared.png'), `${a.body?.files?.length} file(s)`)
+check('share reports its permission', a.body?.permission === 'read', a.body?.permission)
+
+a = await anon(`/api/share/${readToken}/folders/${shareChild.id}`)
+check('can navigate into a descendant of the share', a.status === 200, `HTTP ${a.status}`)
+
+// The critical boundary: a valid token must not unlock unrelated folders.
+a = await anon(`/api/share/${readToken}/folders/${rootId}`)
+check('a valid token CANNOT reach a folder outside the share', a.status === 404,
+  `HTTP ${a.status} — if this is 200 the link is a full-drive read`)
+a = await anon(`/api/share/${readToken}/folders/${photosId}`)
+check('nor a sibling folder', a.status === 404, `HTTP ${a.status}`)
+
+a = await anon(`/api/share/${readToken}/files/${st.body.fileId}/url`)
+check('anonymous download works', a.status === 302, `HTTP ${a.status}`)
+a = await anon(`/api/share/${readToken}/files/${fileId}/url`)
+check('cannot download a file outside the share', a.status === 404, `HTTP ${a.status}`)
+
+// Read-only means read-only.
+a = await anon(`/api/share/${readToken}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ folderId: shareFolder.id, name: 'x.png', sizeBytes: 10, mimeType: 'image/png' }),
+})
+check('read-only link refuses uploads', a.status === 403, `HTTP ${a.status}`)
+
+a = await anon('/api/share/not-a-real-token')
+check('unknown token is 404', a.status === 404, `HTTP ${a.status}`)
+
+// Upload-permission link
+r = await api(`/api/folders/${shareChild.id}/shares`, {
+  method: 'POST',
+  body: JSON.stringify({ audience: 'public', permission: 'upload' }),
+})
+const uploadToken = r.body?.token
+a = await anon(`/api/share/${uploadToken}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ folderId: shareChild.id, name: 'anon.png', sizeBytes: png.length, mimeType: 'image/png' }),
+})
+check('upload link accepts an anonymous upload', a.status === 200 && !!a.body?.uploadUrl, `HTTP ${a.status}`)
+if (a.body?.uploadUrl) {
+  trackFile(a.body.fileId)
+  const put = await fetch(a.body.uploadUrl, { method: 'PUT', body: png, headers: a.body.headers })
+  check('anonymous PUT to R2 succeeds', put.ok, `HTTP ${put.status}`)
+  const done = await anon(`/api/share/${uploadToken}/files/${a.body.fileId}/complete`, {
+    method: 'POST', body: JSON.stringify({}),
+  })
+  check('anonymous upload completes', done.status === 200, `HTTP ${done.status}`)
+}
+// An upload link still must not write outside its own subtree.
+a = await anon(`/api/share/${uploadToken}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ folderId: rootId, name: 'evil.png', sizeBytes: 10, mimeType: 'image/png' }),
+})
+check('upload link cannot write outside its subtree', a.status === 404, `HTTP ${a.status}`)
+
+// Password gate
+r = await api(`/api/folders/${photosId}/shares`, {
+  method: 'POST',
+  body: JSON.stringify({ audience: 'public', permission: 'read', password: 'hunter22' }),
+})
+const pwToken = r.body?.token
+check('password link reports hasPassword', r.body?.hasPassword === true)
+
+a = await anon(`/api/share/${pwToken}`)
+check('password link is locked before verifying', a.status === 401, `HTTP ${a.status}`)
+
+a = await anon(`/api/share/${pwToken}/verify`, {
+  method: 'POST', body: JSON.stringify({ password: 'wrong' }),
+})
+check('wrong password rejected', a.status === 401, `HTTP ${a.status}`)
+
+const okRes = await fetch(`${BASE}/api/share/${pwToken}/verify`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ password: 'hunter22' }),
+})
+check('correct password accepted', okRes.ok, `HTTP ${okRes.status}`)
+const unlockCookie = (okRes.headers.getSetCookie?.() ?? []).join('; ')
+check('unlock sets a share-scoped cookie', /share-ok-/.test(unlockCookie), unlockCookie.slice(0, 40))
+
+a = await anon(`/api/share/${pwToken}`, { headers: { cookie: unlockCookie } })
+check('unlocked link opens', a.status === 200, `HTTP ${a.status}`)
+// A second, separately password-protected link. Proving the first link's
+// cookie does not open it is the point — a single "unlocked" flag would.
+r = await api(`/api/folders/${shareChild.id}/shares`, {
+  method: 'POST',
+  body: JSON.stringify({ audience: 'public', permission: 'read', password: 'different-one' }),
+})
+const otherPwToken = r.body?.token
+a = await anon(`/api/share/${otherPwToken}`, { headers: { cookie: unlockCookie } })
+check('one link\'s unlock cookie does NOT open a different protected link',
+  a.status === 401, `HTTP ${a.status} — 200 would mean the gate is global, not per-share`)
+
+// Revocation
+r = await api(`/api/folders/${shareFolder.id}/shares`)
+const toRevoke = r.body?.find(x => x.token === readToken)
+await api(`/api/shares/${toRevoke.id}`, { method: 'DELETE' })
+a = await anon(`/api/share/${readToken}`)
+check('revoked link stops working', a.status === 404, `HTTP ${a.status}`)
+
+// Expiry
+r = await api(`/api/folders/${shareFolder.id}/shares`, {
+  method: 'POST',
+  body: JSON.stringify({
+    audience: 'public', permission: 'read',
+    expiresAt: new Date(Date.now() - 60_000).toISOString(),
+  }),
+})
+a = await anon(`/api/share/${r.body.token}`)
+check('expired link reports 410', a.status === 410, `HTTP ${a.status}`)
+
+// Email shares
+r = await api(`/api/folders/${shareFolder.id}/shares`, {
+  method: 'POST',
+  body: JSON.stringify({ audience: 'email', emails: ['friend@example.test'], permission: 'upload' }),
+})
+check('creates an email share', r.status === 200 && r.body?.[0]?.email === 'friend@example.test',
+  JSON.stringify(r.body?.[0]))
+r = await api(`/api/folders/${shareFolder.id}/shares`)
+check('share list hides password hashes',
+  r.body?.every(x => !('password_hash' in x)), Object.keys(r.body?.[0] ?? {}).join(','))
+
+// ── uploader + details ──────────────────────────────────────────────────────
+r = await api(`/api/folders/${shareFolder.id}`)
+const uploadedRow = r.body?.files?.find(f => f.name === 'shared.png')
+check('listing rows carry who uploaded them',
+  uploadedRow?.owner?.email === EMAIL, JSON.stringify(uploadedRow?.owner))
+check('folder rows carry an owner too',
+  r.body?.folders?.[0]?.owner?.email === EMAIL, r.body?.folders?.[0]?.owner?.email)
+
+r = await api(`/api/files/${st.body.fileId}/details`)
+check('file details load', r.status === 200 && r.body?.kind === 'file', `HTTP ${r.status}`)
+check('details include the uploader', r.body?.owner?.email === EMAIL, r.body?.owner?.email)
+check('details include a readable path',
+  Array.isArray(r.body?.path) && r.body.path.join('/') === 'My Drive/Shared',
+  r.body?.path?.join('/'))
+check('details include size and content type',
+  r.body?.sizeBytes === png.length && r.body?.mimeType === 'image/png',
+  `${r.body?.sizeBytes}b ${r.body?.mimeType}`)
+check('details report the caller\'s access level', r.body?.permission === 'owner', r.body?.permission)
+
+r = await api(`/api/folders/${shareFolder.id}/details`)
+check('folder details load', r.status === 200 && r.body?.kind === 'folder', `HTTP ${r.status}`)
+check('folder details count contents',
+  r.body?.fileCount >= 1 && r.body?.subfolderCount >= 1,
+  `${r.body?.fileCount} file(s), ${r.body?.subfolderCount} subfolder(s)`)
+check('owner sees the share count', typeof r.body?.shareCount === 'number', `${r.body?.shareCount}`)
+
+r = await api(`/api/files/${st.body.fileId.replace(/.$/, '0')}/details`)
+check('details 404 for an unknown id', r.status === 404 || r.status === 400, `HTTP ${r.status}`)
+
+// ── shared with me ──────────────────────────────────────────────────────────
+// A second, non-admin account: they should land on a drive that surfaces what
+// was shared with them rather than an empty one.
+const FRIEND = 'integration-friend@hozza-cloud.test'
+const FRIEND_PW = 'Fr1end-' + Math.random().toString(36).slice(2) + '!Aa'
+for (const u of (await admin.auth.admin.listUsers()).data.users) {
+  if (u.email === FRIEND) await admin.auth.admin.deleteUser(u.id)
+}
+const { data: friendUser } = await admin.auth.admin.createUser({
+  email: FRIEND, password: FRIEND_PW, email_confirm: true,
+})
+
+await api(`/api/folders/${shareFolder.id}/shares`, {
+  method: 'POST',
+  body: JSON.stringify({ audience: 'email', emails: [FRIEND], permission: 'read' }),
+})
+
+const friendJar = new Map()
+const friendSsr = createServerClient(env.SUPABASE_URL, env.SUPABASE_KEY, {
+  cookies: {
+    getAll: () => [...friendJar].map(([name, value]) => ({ name, value })),
+    setAll: cs => cs.forEach(c => friendJar.set(c.name, c.value)),
+  },
+})
+await friendSsr.auth.signInWithPassword({ email: FRIEND, password: FRIEND_PW })
+const friendCookie = [...friendJar].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ')
+
+const asFriend = async (path) => {
+  const res = await fetch(BASE + path, { headers: { cookie: friendCookie } })
+  return { status: res.status, body: await res.json().catch(() => null) }
+}
+
+let f = await asFriend('/api/folders/root')
+check('a new non-admin gets their own root', f.status === 200 && f.body?.folder?.name === 'My Drive',
+  `HTTP ${f.status}`)
+check('their own drive is empty', !f.body?.folders?.length && !f.body?.files?.length,
+  `${f.body?.folders?.length} folder(s)`)
+check('shared folders appear on their root',
+  f.body?.sharedWithMe?.some(x => x.id === shareFolder.id),
+  JSON.stringify(f.body?.sharedWithMe?.map(x => x.name)))
+check('shared folder reports its recursive size to the recipient',
+  (f.body?.sharedWithMe?.[0]?.file_count ?? 0) >= 1,
+  `${f.body?.sharedWithMe?.[0]?.file_count} file(s)`)
+
+f = await asFriend(`/api/folders/${shareFolder.id}`)
+check('recipient can open the shared folder', f.status === 200, `HTTP ${f.status}`)
+check('recipient sees read permission', f.body?.permission === 'read', f.body?.permission)
+
+f = await asFriend(`/api/folders/${photosId}`)
+check('recipient CANNOT open a folder not shared with them', f.status === 404, `HTTP ${f.status}`)
+
+f = await asFriend(`/api/folders/${shareFolder.id}/shares`)
+check('recipient cannot enumerate who else it is shared with', f.status === 404, `HTTP ${f.status}`)
+
+f = await asFriend(`/api/folders/${shareFolder.id}/details`)
+check('recipient can view details of a shared folder', f.status === 200, `HTTP ${f.status}`)
+check('but the share count is hidden from them', f.body?.shareCount === null, `${f.body?.shareCount}`)
+check('and their access level is reported honestly', f.body?.permission === 'read', f.body?.permission)
+
+f = await asFriend(`/api/folders/${photosId}/details`)
+check('recipient cannot view details of an unshared folder', f.status === 404, `HTTP ${f.status}`)
+
+await admin.auth.admin.deleteUser(friendUser.user.id)
 
 // ── cleanup ─────────────────────────────────────────────────────────────────
 // Deleting the auth user cascades to their profile, folders and file rows.

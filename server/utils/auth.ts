@@ -2,9 +2,28 @@ import type { H3Event } from 'h3'
 import { serverSupabaseClient, serverSupabaseServiceRole, serverSupabaseUser } from '#supabase/server'
 import type { FolderPermission } from '~~/shared/types'
 
+export interface CurrentUser {
+  id: string
+  email: string | null
+  claims: Record<string, any>
+}
+
+/**
+ * `serverSupabaseUser` in @nuxtjs/supabase 2.x returns decoded **JWT claims**,
+ * not a user row — the id lives on `sub`, not `id`. Reading `.id` off it yields
+ * undefined, which then reaches Postgres as the string "undefined" and fails as
+ * an invalid uuid. Normalise once here so no call site has to remember.
+ */
+export async function currentUser(event: H3Event): Promise<CurrentUser | null> {
+  const claims = await serverSupabaseUser(event).catch(() => null) as Record<string, any> | null
+  const id = claims?.sub ?? claims?.id
+  if (!claims || !id) return null
+  return { id, email: claims.email ?? null, claims }
+}
+
 /** Throws 401 rather than returning null — every caller needs a user. */
-export async function requireUser(event: H3Event) {
-  const user = await serverSupabaseUser(event)
+export async function requireUser(event: H3Event): Promise<CurrentUser> {
+  const user = await currentUser(event)
   if (!user) throw createError({ statusCode: 401, message: 'Not signed in' })
   return user
 }

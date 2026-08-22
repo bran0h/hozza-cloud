@@ -679,6 +679,24 @@ Do **not** enforce this with a `BEFORE UPDATE` trigger comparing `old.role` to
 writes to `used_bytes` and breaks every upload. Grants are declarative and
 internal `security definer` triggers bypass them cleanly.
 
+**`serverSupabaseUser` returns JWT claims, not a user row.** In
+`@nuxtjs/supabase` 2.x it resolves `auth.getClaims()`, so the id is on `sub` and
+there is no `.id`. Reading `.id` yields `undefined`, which reaches Postgres as
+the *string* `"undefined"` and fails as an invalid uuid — several endpoints deep
+from where the mistake was made. `server/utils/auth.ts` normalises it once into
+`{ id, email, claims }`; nothing else should call `serverSupabaseUser` directly.
+
+**`$fetch` during SSR carries no cookies.** A bare `$fetch('/api/...')` in a
+server-rendered `setup()` issues an internal request with none of the incoming
+headers, so the Supabase session cookie is missing and the endpoint answers 401.
+`useFetch` forwards them; plain `$fetch` does not. Use `useRequestFetch()` on the
+server, or `useFetch`/`useAsyncData`. Calls inside event handlers are unaffected —
+those only run in the browser, which attaches cookies itself.
+
+This class of bug is invisible to tests that only exercise `/api/*`, so
+`test/integration.mjs` also renders `/drive` server-side with a real session
+cookie and asserts the HTML is error-free.
+
 **Anonymous public shares are deliberately *not* handled by RLS.** RLS has no
 access to the share token in the URL, and threading it in via `set_config` or
 custom JWT claims is fragile. Instead `/s/{token}` is served by Nitro using the
@@ -1337,8 +1355,8 @@ persistent process.
 | **0 — Foundation** ✅ | Naive UI (plain lib + SSR plugin, §3.2), `@nuxtjs/supabase`, Google login end-to-end, migration runner with `make/run/rollback/status`, `.env.example` | you can log in with Google and `pnpm db:status` prints an empty table |
 | **1 — Schema** ✅ | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite | both admin emails get `role = 'admin'` on first login; RLS tests green |
 | **2 — Storage** ✅ | R2 client, CORS, presign init/complete, upload queue store, download redirect | a file can be uploaded and downloaded again |
-| **3 — Browser** | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash | usable as a personal drive |
-| **4 — Previews** | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf | grid shows real thumbnails; detail loads originals |
+| **3 — Browser** ✅ | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash | usable as a personal drive |
+| **4 — Previews** ✅ | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf | grid shows real thumbnails; detail loads originals |
 | **5 — Icons** | Default SVG set, `resolve_file_icon`, `/admin/file-icons` with upload + sanitize | unknown types show the right icon; admin can replace one |
 | **6 — Sharing** | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement | a public upload link works for a logged-out visitor |
 | **7 — Admin** | Users + roles, quotas, settings, audit log | admins can promote a user and see the audit trail |

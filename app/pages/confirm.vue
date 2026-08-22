@@ -16,7 +16,12 @@ watchEffect(() => {
 <template>
   <div class="wrap">
     <NSpin size="large" />
-    <NText depth="3" style="font-size: 13px">Completing sign in…</NText>
+    <NText
+      depth="3"
+      style="font-size: 13px"
+    >
+      Completing sign in…
+    </NText>
   </div>
 </template>
 

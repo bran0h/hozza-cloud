@@ -38,7 +38,8 @@ async function listFiles(): Promise<MigrationFile[]> {
   let entries: string[]
   try {
     entries = await readdir(MIGRATIONS_DIR)
-  } catch {
+  }
+  catch {
     return []
   }
   return entries
@@ -69,7 +70,8 @@ async function withLock<T>(db: Kysely<any>, fn: () => Promise<T>): Promise<T> {
   await sql`select pg_advisory_lock(${LOCK_ID})`.execute(db)
   try {
     return await fn()
-  } finally {
+  }
+  finally {
     await sql`select pg_advisory_unlock(${LOCK_ID})`.execute(db)
   }
 }
@@ -107,7 +109,8 @@ export async function run(db: Kysely<any>) {
           `.execute(trx)
         })
         console.log(`  ${c.green('✔')} ${file.name} ${c.dim(`${Math.round(performance.now() - t0)}ms`)}`)
-      } catch (err) {
+      }
+      catch (err) {
         console.log(`  ${c.red('✖')} ${file.name}`)
         throw err
       }
@@ -132,7 +135,8 @@ export async function rollback(db: Kysely<any>, opts: { step?: number, batch?: n
     let target: Row[]
     if (opts.step) {
       target = applied.slice(-opts.step)
-    } else {
+    }
+    else {
       const batch = opts.batch ?? Math.max(...applied.map(r => r.batch))
       target = applied.filter(r => r.batch === batch)
     }
@@ -183,8 +187,8 @@ export async function status(db: Kysely<any>) {
   for (const f of files) {
     const row = applied.get(f.name)
     console.log(
-      `${f.name.padEnd(width)}  ` +
-      (row
+      `${f.name.padEnd(width)}  `
+      + (row
         ? `${c.green('done  ')}   ${String(row.batch).padEnd(5)}  ${c.dim(new Date(row.ran_at).toISOString())}`
         : `${c.yellow('pending')}  ${'-'.padEnd(5)}  ${c.dim('-')}`),
     )
@@ -218,7 +222,8 @@ export async function seed(db: Kysely<any>) {
   let entries: string[]
   try {
     entries = await readdir(SEEDERS_DIR)
-  } catch {
+  }
+  catch {
     console.log(c.dim('No seeders.'))
     return
   }
@@ -251,8 +256,8 @@ export async function make(name: string) {
 
   const d = new Date()
   const p = (n: number, w = 2) => String(n).padStart(w, '0')
-  const ts = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}` +
-             `_${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
+  const ts = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}`
+    + `_${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
 
   const file = join(MIGRATIONS_DIR, `${ts}_${slug}.ts`)
   await writeFile(file, await readFile(STUB, 'utf8'), { flag: 'wx' })

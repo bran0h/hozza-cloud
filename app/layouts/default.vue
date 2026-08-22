@@ -21,18 +21,44 @@ async function signOut() {
       bordered
       :style="{ padding: '0 20px', height: '56px', display: 'flex', alignItems: 'center', backgroundColor: headerBg }"
     >
-      <NSpace align="center" justify="space-between" :wrap="false" style="width: 100%">
-        <NuxtLink to="/drive" aria-label="Go to your drive">
+      <NSpace
+        align="center"
+        justify="space-between"
+        :wrap="false"
+        style="width: 100%"
+      >
+        <NuxtLink
+          to="/drive"
+          aria-label="Go to your drive"
+        >
           <BrandLogo />
         </NuxtLink>
-        <NSpace align="center" :wrap="false">
+        <NSpace
+          align="center"
+          :wrap="false"
+        >
           <ThemeToggle />
-          <NText depth="3" style="font-size: 13px">{{ user?.email }}</NText>
-          <NButton quaternary size="small" @click="signOut">Sign out</NButton>
+          <NText
+            depth="3"
+            style="font-size: 13px"
+          >
+            {{ user?.email }}
+          </NText>
+          <NButton
+            quaternary
+            size="small"
+            @click="signOut"
+          >
+            Sign out
+          </NButton>
         </NSpace>
       </NSpace>
     </NLayoutHeader>
-    <NLayout position="absolute" style="top: 56px" content-style="padding: 24px">
+    <NLayout
+      position="absolute"
+      style="top: 56px"
+      content-style="padding: 24px"
+    >
       <slot />
     </NLayout>
   </NLayout>

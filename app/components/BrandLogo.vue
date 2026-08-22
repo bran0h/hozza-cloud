@@ -18,7 +18,7 @@ const mode = useThemeMode()
 // so the tagline's descenders and the final 'E' are not clipped.
 const BOX = {
   light: { src: '/light-title.png', w: 913, h: 347, x: 56, y: 111, cw: 793, ch: 139 },
-  dark:  { src: '/dark-title.png',  w: 902, h: 347, x: 46, y: 110, cw: 793, ch: 140 },
+  dark: { src: '/dark-title.png', w: 902, h: 347, x: 46, y: 110, cw: 793, ch: 140 },
 }
 
 const style = computed(() => {
@@ -35,12 +35,19 @@ const style = computed(() => {
 </script>
 
 <template>
-  <span class="brand" :style="style" role="img" aria-label="Hozzacloud — custom cloud infrastructure" />
+  <span
+    class="brand"
+    :style="style"
+    role="img"
+    aria-label="Hozzacloud — custom cloud infrastructure"
+  />
 </template>
 
 <style scoped>
 .brand {
   display: block;
+  user-select: none;
+  -webkit-user-select: none;
   background-repeat: no-repeat;
   flex: none;
 }

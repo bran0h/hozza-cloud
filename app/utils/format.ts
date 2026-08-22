@@ -1,11 +1,4 @@
-export function formatBytes(bytes: number | string): string {
-  let n = Number(bytes)
-  if (!Number.isFinite(n) || n < 0) return '—'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++ }
-  return `${n.toFixed(i === 0 ? 0 : n < 10 ? 1 : 0)} ${units[i]}`
-}
+export { formatBytes } from '~~/shared/format'
 
 export function formatDuration(seconds: number | null): string | null {
   if (seconds == null || !Number.isFinite(seconds)) return null
@@ -23,5 +16,55 @@ export function formatDate(iso: string): string {
   const sameYear = d.getFullYear() === now.getFullYear()
   return d.toLocaleDateString(undefined, {
     day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }),
+  })
+}
+
+/**
+ * A short, human label for the list view's Type column. Raw MIME strings like
+ * `application/vnd.openxmlformats-officedocument.wordprocessingml.document` are
+ * useless in a table cell.
+ */
+const TYPE_LABELS: Record<string, string> = {
+  'application/pdf': 'PDF',
+  'application/zip': 'ZIP archive',
+  'application/x-tar': 'TAR archive',
+  'application/gzip': 'GZip archive',
+  'application/x-7z-compressed': '7-Zip archive',
+  'application/vnd.rar': 'RAR archive',
+  'application/json': 'JSON',
+  'text/plain': 'Text',
+  'text/csv': 'CSV',
+  'text/html': 'HTML',
+  'image/svg+xml': 'SVG image',
+}
+
+const PREFIX_LABELS: Record<string, string> = {
+  image: 'image',
+  video: 'video',
+  audio: 'audio',
+  text: 'document',
+  font: 'font',
+}
+
+export function formatFileType(mimeType: string, extension: string | null): string {
+  const mime = (mimeType || '').toLowerCase()
+  const exact = TYPE_LABELS[mime]
+  if (exact) return exact
+
+  const prefix = PREFIX_LABELS[mime.split('/')[0] ?? '']
+  if (prefix) {
+    // "PNG image" reads better than "image/png", and better than a bare "image".
+    return extension ? `${extension.toUpperCase()} ${prefix}` : prefix
+  }
+  return extension ? `${extension.toUpperCase()} file` : 'File'
+}
+
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString(undefined, {
+    day: 'numeric', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
   })
 }

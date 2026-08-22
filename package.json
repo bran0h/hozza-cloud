@@ -15,7 +15,11 @@
     "db:fresh": "tsx --env-file-if-exists=.env database/cli.ts migration:fresh",
     "db:seed": "tsx --env-file-if-exists=.env database/cli.ts db:seed",
     "start": "node --env-file-if-exists=.env .output/server/index.mjs",
-    "test:e2e": "node --env-file-if-exists=.env test/integration.mjs"
+    "test:e2e": "node --env-file-if-exists=.env test/integration.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "nuxt typecheck",
+    "db:types": "sh -c 'set -a; [ -f .env ] && . ./.env; set +a; sh database/gen-types.sh'"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1116.0",
@@ -30,15 +34,24 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@nuxt/eslint": "^1.17.0",
     "@supabase/ssr": "^0.12.4",
     "@types/pg": "^8.23.1",
+    "eslint": "^10.9.0",
     "kysely": "^0.29.5",
     "pg": "^8.23.0",
-    "tsx": "^4.23.12"
+    "tsx": "^4.23.12",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.3.11"
   },
   "pnpm": {
     "overrides": {
-      "css-render": "^0.15.14"
-    }
+      "css-render": "^0.15.14",
+      "typescript": "6.0.3"
+    },
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "unrs-resolver"
+    ]
   }
 }

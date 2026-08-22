@@ -697,6 +697,22 @@ This class of bug is invisible to tests that only exercise `/api/*`, so
 `test/integration.mjs` also renders `/drive` server-side with a real session
 cookie and asserts the HTML is error-free.
 
+**Provisioning must be self-healing, not trigger-only.** `handle_new_user` fires
+only for accounts created after it exists, so anyone who signed up during initial
+setup has no profile and no root folder — and dead-ends on "no root folder"
+forever. `/api/folders/root` therefore provisions on demand
+(`server/utils/provision.ts`), and seeder `04_backfill_users` repairs existing
+rows. Neither path can create a duplicate: `folders_one_root` is a unique index,
+and both handle 23505 by re-reading.
+
+**RPCs that read `auth.uid()` must go through the user client, not the service
+role.** `serverSupabaseServiceRole` carries no user JWT, so `auth.uid()` is NULL
+inside the function. A `security definer` function that gates on
+`can_read_folder()` then returns *no rows* rather than raising — the caller sees
+a plausible-looking empty result and nothing indicates a problem. Use
+`userDb(event)` (`serverSupabaseClient`) for those; keep `adminDb` for writes the
+client is deliberately not trusted with.
+
 **Anonymous public shares are deliberately *not* handled by RLS.** RLS has no
 access to the share token in the URL, and threading it in via `set_config` or
 custom JWT claims is fragile. Instead `/s/{token}` is served by Nitro using the
@@ -1357,7 +1373,7 @@ persistent process.
 | **2 — Storage** ✅ | R2 client, CORS, presign init/complete, upload queue store, download redirect | a file can be uploaded and downloaded again |
 | **3 — Browser** ✅ | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash | usable as a personal drive |
 | **4 — Previews** ✅ | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf | grid shows real thumbnails; detail loads originals |
-| **5 — Icons** | Default SVG set, `resolve_file_icon`, `/admin/file-icons` with upload + sanitize | unknown types show the right icon; admin can replace one |
+| **5 — Icons** ✅ | Default SVG set, `resolve_file_icon`, `/admin/file-icons` with upload + sanitize | unknown types show the right icon; admin can replace one |
 | **6 — Sharing** | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement | a public upload link works for a logged-out visitor |
 | **7 — Admin** | Users + roles, quotas, settings, audit log | admins can promote a user and see the audit trail |
 | **8 — Polish** | Multipart >100 MB, server-side preview fallback, search, bulk ops, share emails, mobile layout | — |

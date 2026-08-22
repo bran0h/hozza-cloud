@@ -33,18 +33,45 @@ async function signIn() {
 </script>
 
 <template>
-  <div class="wrap" :style="{ backgroundColor: pageBg }">
-    <div class="toggle"><ThemeToggle /></div>
+  <div
+    class="wrap"
+    :style="{ backgroundColor: pageBg }"
+  >
+    <div class="toggle">
+      <ThemeToggle />
+    </div>
     <BrandLogo :height="38" />
-    <NCard style="max-width: 380px" :bordered="true">
-      <NSpace vertical size="large" align="center">
-        <NText depth="3" style="text-align: center; font-size: 13px">
+    <NCard
+      style="max-width: 380px"
+      :bordered="true"
+    >
+      <NSpace
+        vertical
+        size="large"
+        align="center"
+      >
+        <NText
+          depth="3"
+          style="text-align: center; font-size: 13px"
+        >
           Sign in with the Google account you were invited with.
         </NText>
-        <NButton type="primary" size="large" block :loading="loading" @click="signIn">
+        <NButton
+          type="primary"
+          size="large"
+          block
+          :loading="loading"
+          @click="signIn"
+        >
           Continue with Google
         </NButton>
-        <NText v-if="error" type="error" style="font-size: 13px">{{ error }}</NText>
+        <NText
+          v-if="error"
+          type="error"
+          style="font-size: 13px"
+        >
+          {{ error }}
+        </NText>
       </NSpace>
     </NCard>
   </div>

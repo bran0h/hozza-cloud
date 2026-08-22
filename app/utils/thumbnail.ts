@@ -22,7 +22,8 @@ export async function generateThumbnail(file: File): Promise<ThumbResult> {
   try {
     if (THUMBNAILABLE_IMAGE.has(file.type)) return await imageThumb(file)
     if (THUMBNAILABLE_VIDEO.has(file.type)) return await videoThumb(file)
-  } catch (err) {
+  }
+  catch (err) {
     console.warn('[thumbnail] generation failed for', file.name, err)
   }
   return EMPTY
@@ -48,7 +49,8 @@ async function toWebp(canvas: OffscreenCanvas | HTMLCanvasElement): Promise<Blob
 function makeCanvas(w: number, h: number) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h)
   const c = document.createElement('canvas')
-  c.width = w; c.height = h
+  c.width = w
+  c.height = h
   return c
 }
 
@@ -60,7 +62,8 @@ async function imageThumb(file: File): Promise<ThumbResult> {
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
     ctx.drawImage(bmp, 0, 0, w, h)
     return { blob: await toWebp(canvas), width: bmp.width, height: bmp.height, durationSeconds: null }
-  } finally {
+  }
+  finally {
     bmp.close()
   }
 }
@@ -90,7 +93,8 @@ async function videoThumb(file: File): Promise<ThumbResult> {
       height: video.videoHeight,
       durationSeconds: Number.isFinite(video.duration) ? video.duration : null,
     }
-  } finally {
+  }
+  finally {
     URL.revokeObjectURL(url)
     video.src = ''
   }

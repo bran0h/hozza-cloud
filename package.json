@@ -7,11 +7,31 @@
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "db:make": "tsx database/cli.ts make:migration",
+    "db:migrate": "tsx database/cli.ts migration:run",
+    "db:rollback": "tsx database/cli.ts migration:rollback",
+    "db:status": "tsx database/cli.ts migration:status",
+    "db:fresh": "tsx database/cli.ts migration:fresh",
+    "db:seed": "tsx database/cli.ts db:seed"
   },
   "dependencies": {
+    "@css-render/vue3-ssr": "^0.15.14",
+    "@nuxtjs/supabase": "^2.0.10",
+    "naive-ui": "^2.45.2",
     "nuxt": "^4.5.2",
     "vue": "^3.5.41",
     "vue-router": "^5.2.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "kysely": "^0.29.5",
+    "pg": "^8.23.0",
+    "tsx": "^4.23.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "css-render": "^0.15.14"
+    }
   }
 }

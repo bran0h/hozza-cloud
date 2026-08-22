@@ -30,20 +30,35 @@ function section(startMarker: string, endMarker: string): string {
 const optionsBlock = section('const menuOptions', 'function onMenuSelect')
 const handlerBlock = section('function onMenuSelect', '// ── bulk actions')
 
-const offered = new Set(
-  [...optionsBlock.matchAll(/key:\s*'([a-z-]+)'/g)].map(m => m[1]!),
-)
-const handled = new Set(
-  [...handlerBlock.matchAll(/case\s*'([a-z-]+)':/g)].map(m => m[1]!),
-)
+// Dividers are structural, never actions.
+const DIVIDER_KEYS = /^d[\w-]*$/
 
-// Keys that intentionally do nothing when clicked.
-const INERT = new Set(['noop', 'd1'])
+// `sort:<key>` entries are produced from a template literal and dispatched by
+// the handler's default branch, so both sides are normalised to `sort:*`.
+const normalise = (k: string) => (k.startsWith('sort:') ? 'sort:*' : k)
+
+const offered = new Set([
+  ...[...optionsBlock.matchAll(/key:\s*'([a-z:-]+)'/g)].map(m => normalise(m[1]!)),
+  ...(/key:\s*`sort:\$\{/.test(optionsBlock) ? ['sort:*'] : []),
+])
+const handled = new Set([
+  ...[...handlerBlock.matchAll(/case\s*'([a-z:-]+)':/g)].map(m => normalise(m[1]!)),
+  ...(/key\.startsWith\('sort:'\)/.test(handlerBlock) ? ['sort:*'] : []),
+])
+
+// Keys that intentionally do nothing: separators, disabled placeholders, and
+// `sort` itself, which is a submenu parent rather than an action.
+const INERT = new Set(['noop', 'sort'])
 
 describe('context menu', () => {
   it('reads both lists', () => {
     expect(offered.size).toBeGreaterThan(4)
     expect(handled.size).toBeGreaterThan(4)
+  })
+
+  it('offers sorting somewhere, since the toolbar no longer does', () => {
+    expect(offered.has('sort:*')).toBe(true)
+    expect(handled.has('sort:*')).toBe(true)
   })
 
   it('offers a Details entry', () => {
@@ -58,7 +73,8 @@ describe('context menu', () => {
   })
 
   it('every menu entry does something when clicked', () => {
-    const inert = [...offered].filter(k => !handled.has(k) && !INERT.has(k))
+    const inert = [...offered].filter(k =>
+      !handled.has(k) && !INERT.has(k) && !DIVIDER_KEYS.test(k))
     expect(inert, 'offered but unhandled — clicking does nothing').toEqual([])
   })
 })

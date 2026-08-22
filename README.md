@@ -126,6 +126,16 @@ full-drive read.
 
 Password gates are scoped per share: unlocking one link does not unlock another.
 
+## Toolbar and menus
+
+The toolbar holds only what applies to the folder you are in: the grid/list
+toggle, New folder and Upload. Everything that acts on a *selection* —
+open, download, details, share, rename, trash — is on the right-click menu, so
+the toolbar does not grow a new button per capability.
+
+Sorting is on the background right-click menu as well as the list view's column
+headers, because grid view has no headers to click.
+
 ## Selecting things
 
 Standard file-manager conventions: click replaces the selection, Cmd/Ctrl-click

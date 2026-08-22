@@ -29,9 +29,17 @@ export interface FileRecord {
 }
 
 /** Shape returned by GET /api/folders/:id for the browser listing. */
+export interface RowOwner {
+  id: string
+  email: string | null
+  full_name: string | null
+  avatar_url: string | null
+}
+
 export interface FolderRow {
   id: string
   name: string
+  owner?: RowOwner | null
   /** Recursive: this folder and every descendant. Ready files only. */
   size_bytes: number
   file_count: number
@@ -51,6 +59,18 @@ export interface FileRow {
   height: number | null
   duration_seconds: number | null
   owner_id: string
+  owner?: RowOwner | null
   created_at: string
   updated_at: string
+}
+
+/** Response shape of the public-share listing endpoints. */
+export interface ShareListing {
+  permission: 'read' | 'upload'
+  folder: { id: string, name: string, parentId: string | null }
+  breadcrumbs: Array<{ id: string, name: string }>
+  isRoot: boolean
+  folders: FolderRow[]
+  files: FileRow[]
+  share: { permission: 'read' | 'upload', expiresAt: string | null }
 }

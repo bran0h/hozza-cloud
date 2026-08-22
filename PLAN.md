@@ -736,6 +736,22 @@ and catastrophically instead of loudly.
 `pnpm db:doctor` reports rows whose R2 object has gone missing, and is
 read-only unless given `--fix`.
 
+**New functions inherit `PUBLIC EXECUTE`.** Migration 121400 revoked EXECUTE on
+existing functions but only altered *default privileges for tables*, so every
+function added afterwards (121600–121700) came back callable by `PUBLIC` and
+`anon`. Not exploitable — each gates on `auth.uid()` — but "safe because of a
+check inside" is weaker than "cannot be called". 121800 revokes and re-grants
+explicitly and fixes the default. The `citext` functions still show as open;
+they are extension internals owned by `supabase_admin` and must stay callable.
+
+**Nuxt de-duplicates a component's directory prefix.**
+`components/share/ShareModal.vue` registers as `ShareModal`, not
+`ShareShareModal`. Getting this wrong fails only at render time — ESLint does
+not check component resolution, `vue-tsc` does not either, and the build
+succeeds — so it reached the browser as a Vue warning and a dead dialog.
+`test/unit/component-names.test.ts` now walks every template and asserts each
+PascalCase reference resolves to a real file or an explicit import.
+
 **Anonymous public shares are deliberately *not* handled by RLS.** RLS has no
 access to the share token in the URL, and threading it in via `set_config` or
 custom JWT claims is fragile. Instead `/s/{token}` is served by Nitro using the
@@ -1396,8 +1412,8 @@ persistent process.
 | **2 — Storage** ✅ | R2 client, CORS, presign init/complete, upload queue store, download redirect | a file can be uploaded and downloaded again |
 | **3 — Browser** ✅ | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash | usable as a personal drive |
 | **4 — Previews** ✅ | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf | grid shows real thumbnails; detail loads originals |
-| **5 — Icons** ✅ | Default SVG set, `resolve_file_icon`, `/admin/file-icons` with upload + sanitize | unknown types show the right icon; admin can replace one |
-| **6 — Sharing** | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement | a public upload link works for a logged-out visitor |
+| **5 — Icons** ◐ | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/file-icons` with upload + sanitize ✗ (moves to phase 7 with the rest of the admin panel) | unknown types show the right icon; admin can replace one |
+| **6 — Sharing** ✅ | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement | a public upload link works for a logged-out visitor |
 | **7 — Admin** | Users + roles, quotas, settings, audit log | admins can promote a user and see the audit trail |
 | **8 — Polish** | Multipart >100 MB, server-side preview fallback, search, bulk ops, share emails, mobile layout | — |
 

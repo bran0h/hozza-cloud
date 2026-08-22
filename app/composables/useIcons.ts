@@ -19,13 +19,18 @@ export function useIcons() {
   async function load() {
     if (map.value) return map.value
 
-    // useRequestFetch, not $fetch. During SSR a bare $fetch issues an internal
-    // request that carries none of the incoming headers, so the cookie-based
-    // Supabase session is absent and the endpoint answers 401.
-    const request = import.meta.server ? useRequestFetch() : $fetch
+    // Forward the incoming cookie explicitly during SSR. A bare $fetch on the
+    // server issues an internal request carrying none of the caller's headers,
+    // so the Supabase session is absent and the endpoint answers 401.
+    //
+    // useRequestFetch() would do this for us, but its return type is generic
+    // over every API route and TypeScript gives up resolving that inference
+    // ("excessive stack depth") once enough routes exist. useRequestHeaders is
+    // the same thing without the type explosion.
+    const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 
     try {
-      map.value = await request<IconMap>('/api/icons')
+      map.value = await $fetch<IconMap>('/api/icons', { headers })
     }
     catch (err) {
       // Icons are decoration. Losing them should not take down the folder view.

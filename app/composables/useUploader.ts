@@ -7,6 +7,8 @@ export interface UploadItem {
   id: string
   file: File
   folderId: string
+  /** Present when uploading through a public share link. */
+  shareToken?: string
   state: UploadState
   progress: number
   error: string | null
@@ -23,10 +25,16 @@ export function useUploader() {
     i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled'))
   const isUploading = computed(() => active.value.length > 0)
 
-  function enqueue(files: File[] | FileList, folderId: string) {
+  function enqueue(files: File[] | FileList, folderId: string, opts: { shareToken?: string } = {}) {
     const added: UploadItem[] = Array.from(files).map(file => ({
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      file, folderId, state: 'queued' as const, progress: 0, error: null, fileId: null,
+      file,
+      folderId,
+      shareToken: opts.shareToken,
+      state: 'queued' as const,
+      progress: 0,
+      error: null,
+      fileId: null,
     }))
     items.value = [...items.value, ...added]
     void pump()
@@ -49,12 +57,24 @@ export function useUploader() {
 
   async function run(item: UploadItem) {
     try {
-      // 1. reserve a row and get a presigned PUT
+      // 1. reserve a row and get a presigned PUT. Share uploads go through
+      // /api/share/:token/... — the same handshake, authorised by the link
+      // rather than by a session.
       patch(item.id, { state: 'thumbnailing', progress: 0 })
-      const ticket = await $fetch<UploadTicket>(`/api/folders/${item.folderId}/uploads`, {
-        method: 'POST',
-        body: { name: item.file.name, sizeBytes: item.file.size, mimeType: item.file.type },
-      })
+      const ticket = item.shareToken
+        ? await $fetch<UploadTicket>(`/api/share/${item.shareToken}/uploads`, {
+            method: 'POST',
+            body: {
+              folderId: item.folderId,
+              name: item.file.name,
+              sizeBytes: item.file.size,
+              mimeType: item.file.type,
+            },
+          })
+        : await $fetch<UploadTicket>(`/api/folders/${item.folderId}/uploads`, {
+            method: 'POST',
+            body: { name: item.file.name, sizeBytes: item.file.size, mimeType: item.file.type },
+          })
       patch(item.id, { fileId: ticket.fileId })
 
       // 2. thumbnail first — cheap, and a failure here must not abort the upload
@@ -69,9 +89,10 @@ export function useUploader() {
       let hasPreview = false
       if (thumb.blob) {
         try {
-          const t = await $fetch<UploadTicket>(
-            `/api/files/${ticket.fileId}/preview-url?sizeBytes=${thumb.blob.size}`,
-            { method: 'POST' })
+          const previewPath = item.shareToken
+            ? `/api/share/${item.shareToken}/files/${ticket.fileId}/preview-url?sizeBytes=${thumb.blob.size}`
+            : `/api/files/${ticket.fileId}/preview-url?sizeBytes=${thumb.blob.size}`
+          const t = await $fetch<UploadTicket>(previewPath, { method: 'POST' })
           await putWithProgress(item.id, t.uploadUrl, thumb.blob, t.headers)
           hasPreview = true
         }
@@ -82,7 +103,10 @@ export function useUploader() {
 
       // 5. server verifies the object landed, then flips the row to ready
       patch(item.id, { state: 'finalising', progress: 100 })
-      await $fetch(`/api/files/${ticket.fileId}/complete`, {
+      const completePath = item.shareToken
+        ? `/api/share/${item.shareToken}/files/${ticket.fileId}/complete`
+        : `/api/files/${ticket.fileId}/complete`
+      await $fetch(completePath, {
         method: 'POST',
         body: {
           width: thumb.width, height: thumb.height,

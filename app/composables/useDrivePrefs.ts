@@ -1,6 +1,6 @@
 import { formatFileType } from '~/utils/format'
 
-export type SortKey = 'name' | 'type' | 'size' | 'created' | 'modified'
+export type SortKey = 'name' | 'type' | 'size' | 'owner' | 'created' | 'modified'
 export type SortDir = 'asc' | 'desc'
 export type ViewMode = 'grid' | 'list'
 
@@ -8,6 +8,7 @@ export const SORT_LABELS: Record<SortKey, string> = {
   name: 'Name',
   type: 'Type',
   size: 'Size',
+  owner: 'Uploaded by',
   created: 'Created',
   modified: 'Modified',
 }
@@ -46,6 +47,7 @@ export function useDrivePrefs() {
 
 interface Sortable {
   name: string
+  owner?: { full_name?: string | null, email?: string | null } | null
   size_bytes?: string | number
   mime_type?: string
   extension?: string | null
@@ -75,6 +77,9 @@ function compare<T extends Sortable>(a: T, b: T, key: SortKey): number {
       formatFileType(b.mime_type ?? '', b.extension ?? null),
     )
   }
+  if (key === 'owner') {
+    return collator.compare(ownerLabel(a), ownerLabel(b))
+  }
   if (key === 'created') {
     return Date.parse(a.created_at ?? '') - Date.parse(b.created_at ?? '')
   }
@@ -91,4 +96,8 @@ function compare<T extends Sortable>(a: T, b: T, key: SortKey): number {
       - Date.parse(b.updated_at ?? b.created_at ?? '')
   }
   return collator.compare(a.name, b.name)
+}
+
+function ownerLabel(x: Sortable): string {
+  return x.owner?.full_name || x.owner?.email || ''
 }

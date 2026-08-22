@@ -82,6 +82,19 @@ session advisory lock, which is why `DATABASE_URL` must be the direct connection
 or session pooler — a transaction pooler will not hold it, and two concurrent
 deploys could interleave DDL.
 
+## Uploading
+
+Files or whole folders, by picker or drag-and-drop. Dropping a folder needs a
+recursive walk of `webkitGetAsEntry` — `dataTransfer.files` contains nothing for
+a directory — and `readEntries` returns roughly 100 entries per call, so it has
+to be read in a loop or large folders silently truncate.
+
+The directory structure is created server-side in one `POST /api/folders/:id/tree`
+call rather than a request per folder; a photo library is hundreds of
+directories. Existing folders are reused, so re-uploading merges rather than
+duplicating, and `../` segments are flattened into the target instead of
+escaping it.
+
 ## Creating a folder
 
 The New Folder dialog configures sharing up front, via three tabs that select

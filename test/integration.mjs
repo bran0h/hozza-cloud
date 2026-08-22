@@ -323,6 +323,29 @@ check(
   `${r.body?.folder?.sizeBytes}`,
 )
 
+// ── login page does not flash for a returning visitor ───────────────────────
+// On a hard reload with an expired access token the auth middleware bounces to
+// /login while the client refreshes. Painting the sign-in form during those
+// seconds reads as being logged out.
+const anonLogin = await (await fetch(`${BASE}/login`)).text()
+check(
+  'an anonymous visitor gets the sign-in form',
+  /Continue with Google/.test(anonLogin) && !/Restoring your session/.test(anonLogin),
+  'form shown',
+)
+
+for (const [label, cookieHeader] of [
+  ['a session cookie', 'sb-probe-auth-token=base64-abc'],
+  ['a chunked session cookie', 'sb-probe-auth-token.0=abc'],
+]) {
+  const html = await (await fetch(`${BASE}/login`, { headers: { cookie: cookieHeader } })).text()
+  check(
+    `with ${label} present, the form is withheld while the session restores`,
+    /Restoring your session/.test(html) && !/Continue with Google/.test(html),
+    'restoring state shown',
+  )
+}
+
 // ── SSR page render ─────────────────────────────────────────────────────────
 // The API checks above all talk to /api/* directly. They cannot catch a page
 // that renders fine client-side but fails during SSR — which is exactly how a

@@ -3,8 +3,9 @@
 Self-hosted file cloud: Nuxt 4 + Naive UI, Cloudflare R2 for objects, Supabase
 (Postgres + Google SSO) for identity and metadata.
 
-See [PLAN.md](./PLAN.md) for the full design. **Phases 0 and 1 are done** —
-auth, the SSR/UI foundation, and the complete database schema with RLS.
+See [PLAN.md](./PLAN.md) for the full design. **Phases 0–2 are done** — auth,
+the SSR/UI foundation, the database schema with RLS, and the R2 upload/download
+pipeline.
 
 ## Setup
 
@@ -22,8 +23,11 @@ cp .env.example .env      # then fill it in
 3. **Authentication → URL Configuration**: add `http://localhost:3000/confirm`
    (and the production equivalent) to the redirect allowlist.
 4. Copy the project URL, publishable key and secret key into `.env`.
-5. Copy the **Direct connection** string into `DATABASE_URL` — not the
-   transaction pooler on `:6543`, see below.
+5. Copy a connection string into `DATABASE_URL`. If your machine has no IPv6,
+   the **Direct connection** host will not resolve — Supabase serves it over
+   IPv6 only. Use the **Session pooler** string instead
+   (`aws-1-<region>.pooler.supabase.com:5432`, user `postgres.<project-ref>`).
+   Never the transaction pooler on `:6543`, see below.
 
 ### Database
 
@@ -36,6 +40,17 @@ pnpm db:status      # what is applied, what is pending
 The two admin emails in `database/seeders/01_admin_emails.ts` are granted
 `admin` automatically the first time they sign in with Google. Adding another
 admin later is a line in that file plus `pnpm db:seed`.
+
+### Cloudflare R2
+
+Create a bucket and an API token, fill in the `NUXT_R2_*` values, then apply the
+CORS policy — **browser uploads fail without it**, presigned URL or not:
+
+```bash
+npx wrangler r2 bucket cors set <bucket> --file r2-cors.json
+```
+
+Add your production origin to `r2-cors.json` before deploying.
 
 ## Development
 

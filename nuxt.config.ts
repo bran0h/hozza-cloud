@@ -36,6 +36,8 @@ export default defineNuxtConfig({
       accessKeyId: '',
       secretAccessKey: '',
       bucket: '',
+      // Override only for S3-compatible testing (MinIO); empty = real R2.
+      endpoint: '',
     },
     shareCookieSecret: '',
     public: {

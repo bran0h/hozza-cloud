@@ -34,6 +34,7 @@ async function signIn() {
 
 <template>
   <div class="wrap" :style="{ backgroundColor: pageBg }">
+    <div class="toggle"><ThemeToggle /></div>
     <BrandLogo :height="38" />
     <NCard style="max-width: 380px" :bordered="true">
       <NSpace vertical size="large" align="center">
@@ -50,6 +51,7 @@ async function signIn() {
 </template>
 
 <style scoped>
+.toggle { position: fixed; top: 16px; right: 16px; }
 .wrap {
   min-height: 100vh;
   display: flex;

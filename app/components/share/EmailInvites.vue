@@ -20,18 +20,22 @@ function add() {
   if (!raw) return
 
   // Accept a pasted list: "a@x.com, b@y.com c@z.com" adds three.
-  const candidates = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean)
-  const invalid = candidates.filter(c => !LOOKS_LIKE_EMAIL.test(c))
+  const candidates = raw
+    .split(/[,;\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const invalid = candidates.filter((c) => !LOOKS_LIKE_EMAIL.test(c))
 
   if (invalid.length) {
-    error.value = invalid.length === 1
-      ? `“${invalid[0]}” does not look like an email address`
-      : `${invalid.length} of those do not look like email addresses`
+    error.value =
+      invalid.length === 1
+        ? `“${invalid[0]}” does not look like an email address`
+        : `${invalid.length} of those do not look like email addresses`
     return
   }
 
-  const existing = new Set(emails.value.map(e => e.toLowerCase()))
-  const added = candidates.filter(c => !existing.has(c.toLowerCase()))
+  const existing = new Set(emails.value.map((e) => e.toLowerCase()))
+  const added = candidates.filter((c) => !existing.has(c.toLowerCase()))
 
   emails.value = [...emails.value, ...added]
   draft.value = ''
@@ -39,7 +43,7 @@ function add() {
 }
 
 function remove(email: string) {
-  emails.value = emails.value.filter(e => e !== email)
+  emails.value = emails.value.filter((e) => e !== email)
 }
 
 /**
@@ -70,41 +74,18 @@ defineExpose({ flush })
         @keydown.enter.prevent="add"
         @input="error = null"
       />
-      <NButton
-        :disabled="!draft.trim()"
-        @click="add"
-      >
-        Add
-      </NButton>
+      <NButton :disabled="!draft.trim()" @click="add"> Add </NButton>
     </NInputGroup>
 
-    <NText
-      v-if="error"
-      type="error"
-      class="hint"
-    >
+    <NText v-if="error" type="error" class="hint">
       {{ error }}
     </NText>
-    <NText
-      v-else
-      depth="3"
-      class="hint"
-    >
+    <NText v-else depth="3" class="hint">
       Press Enter to add. They sign in with Google using that address.
     </NText>
 
-    <div
-      v-if="emails.length"
-      class="tags"
-    >
-      <NTag
-        v-for="email in emails"
-        :key="email"
-        closable
-        size="small"
-        round
-        @close="remove(email)"
-      >
+    <div v-if="emails.length" class="tags">
+      <NTag v-for="email in emails" :key="email" closable size="small" round @close="remove(email)">
         {{ email }}
       </NTag>
     </div>
@@ -112,6 +93,15 @@ defineExpose({ flush })
 </template>
 
 <style scoped>
-.hint { display: block; font-size: 12px; margin-top: 6px; }
-.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.hint {
+  display: block;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
 </style>

@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import {
-  NBreadcrumb, NBreadcrumbItem, NButton, NCard, NEmpty, NInput, NResult,
-  NSpace, NText, useMessage,
+  NBreadcrumb,
+  NBreadcrumbItem,
+  NButton,
+  NCard,
+  NEmpty,
+  NInput,
+  NResult,
+  NSpace,
+  NText,
+  useMessage,
 } from 'naive-ui'
 import { sortItems } from '~/composables/useDrivePrefs'
 import type { FileRow, FolderRow, ShareListing } from '~~/shared/types'
@@ -17,9 +25,11 @@ const mode = useThemeMode()
 const token = computed(() => route.params.token as string)
 const folderId = computed(() => (route.params.id as string) || null)
 
-const endpoint = computed(() => folderId.value
-  ? `/api/share/${token.value}/folders/${folderId.value}`
-  : `/api/share/${token.value}`)
+const endpoint = computed(() =>
+  folderId.value
+    ? `/api/share/${token.value}/folders/${folderId.value}`
+    : `/api/share/${token.value}`,
+)
 
 const { data, error, refresh } = await useFetch<ShareListing>(() => endpoint.value, {
   key: () => `share-${token.value}-${folderId.value ?? 'root'}`,
@@ -39,9 +49,11 @@ const pageBg = computed(() => (mode.value === 'dark' ? '#131418' : '#f5f5f5'))
 const canUpload = computed(() => data.value?.permission === 'upload')
 
 const sortedFolders = computed(() =>
-  sortItems<FolderRow>((data.value?.folders ?? []) as FolderRow[], sortKey.value, sortDir.value))
+  sortItems<FolderRow>((data.value?.folders ?? []) as FolderRow[], sortKey.value, sortDir.value),
+)
 const sortedFiles = computed(() =>
-  sortItems<FileRow>((data.value?.files ?? []) as FileRow[], sortKey.value, sortDir.value))
+  sortItems<FileRow>((data.value?.files ?? []) as FileRow[], sortKey.value, sortDir.value),
+)
 
 // ── password gate ───────────────────────────────────────────────────────────
 const password = ref('')
@@ -57,11 +69,9 @@ async function unlock() {
     })
     password.value = ''
     await refresh()
-  }
-  catch (e: any) {
+  } catch (e: any) {
     message.error(e?.data?.message ?? 'Incorrect password')
-  }
-  finally {
+  } finally {
     unlocking.value = false
   }
 }
@@ -91,33 +101,25 @@ function onPicked(e: Event) {
   input.value = ''
 }
 
-watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) => {
-  if (now > before) refresh()
-})
+watch(
+  () => uploads.value.filter((u) => u.state === 'done').length,
+  (now, before) => {
+    if (now > before) refresh()
+  },
+)
 </script>
 
 <template>
-  <div
-    class="page"
-    :style="{ backgroundColor: pageBg }"
-  >
+  <div class="page" :style="{ backgroundColor: pageBg }">
     <header class="bar">
       <BrandLogo :height="26" />
       <ThemeToggle />
     </header>
 
     <main class="body">
-      <NCard
-        v-if="needsPassword"
-        class="gate"
-      >
-        <NSpace
-          vertical
-          size="large"
-        >
-          <NText strong>
-            This link is password protected
-          </NText>
+      <NCard v-if="needsPassword" class="gate">
+        <NSpace vertical size="large">
+          <NText strong> This link is password protected </NText>
           <NInput
             v-model:value="password"
             type="password"
@@ -126,14 +128,7 @@ watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) 
             autofocus
             @keydown.enter="unlock"
           />
-          <NButton
-            type="primary"
-            block
-            :loading="unlocking"
-            @click="unlock"
-          >
-            Unlock
-          </NButton>
+          <NButton type="primary" block :loading="unlocking" @click="unlock"> Unlock </NButton>
         </NSpace>
       </NCard>
 
@@ -169,12 +164,7 @@ watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) 
             </NBreadcrumbItem>
           </NBreadcrumb>
 
-          <NButton
-            v-if="canUpload"
-            size="small"
-            type="primary"
-            @click="pickFiles"
-          >
+          <NButton v-if="canUpload" size="small" type="primary" @click="pickFiles">
             Upload
           </NButton>
         </div>
@@ -184,30 +174,14 @@ watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) 
           :description="canUpload ? 'Nothing here yet — you can add files' : 'This folder is empty'"
           style="padding: 64px 0"
         >
-          <template
-            v-if="canUpload"
-            #extra
-          >
-            <NButton
-              size="small"
-              @click="pickFiles"
-            >
-              Choose files
-            </NButton>
+          <template v-if="canUpload" #extra>
+            <NButton size="small" @click="pickFiles"> Choose files </NButton>
           </template>
         </NEmpty>
 
         <template v-else>
-          <section
-            v-if="sortedFolders.length"
-            class="section"
-          >
-            <NText
-              depth="3"
-              class="label"
-            >
-              Folders
-            </NText>
+          <section v-if="sortedFolders.length" class="section">
+            <NText depth="3" class="label"> Folders </NText>
             <div class="grid">
               <BrowserFolderCard
                 v-for="f in sortedFolders"
@@ -218,16 +192,8 @@ watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) 
             </div>
           </section>
 
-          <section
-            v-if="sortedFiles.length"
-            class="section"
-          >
-            <NText
-              depth="3"
-              class="label"
-            >
-              Files
-            </NText>
+          <section v-if="sortedFiles.length" class="section">
+            <NText depth="3" class="label"> Files </NText>
             <div class="grid">
               <BrowserFileCard
                 v-for="f in sortedFiles"
@@ -242,41 +208,62 @@ watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) 
       </template>
     </main>
 
-    <input
-      ref="fileInput"
-      type="file"
-      multiple
-      hidden
-      @change="onPicked"
-    >
+    <input ref="fileInput" type="file" multiple hidden @change="onPicked" >
     <BrowserUploadQueue />
   </div>
 </template>
 
 <style scoped>
-.page { min-height: 100vh; }
+.page {
+  min-height: 100vh;
+}
 .bar {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 12px 20px;
-  border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, .18));
+  border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.18));
 }
-.body { max-width: 1200px; margin: 0 auto; padding: 24px 20px 64px; }
-.gate { max-width: 360px; margin: 12vh auto 0; }
+.body {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+.gate {
+  max-width: 360px;
+  margin: 12vh auto 0;
+}
 .toolbar {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
-  user-select: none; -webkit-user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.section { margin-bottom: 28px; }
+.section {
+  margin-bottom: 28px;
+}
 .label {
-  display: block; font-size: 12px; text-transform: uppercase;
-  letter-spacing: .04em; margin-bottom: 10px;
-  user-select: none; -webkit-user-select: none;
+  display: block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 10px;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
   gap: 14px;
 }
-@media (max-width: 700px) { .grid { --card-min: 132px; gap: 10px; } }
+@media (max-width: 700px) {
+  .grid {
+    --card-min: 132px;
+    gap: 10px;
+  }
+}
 </style>

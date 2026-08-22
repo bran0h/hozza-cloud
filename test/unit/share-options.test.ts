@@ -9,17 +9,27 @@ import { emptyShareOptions, toSharePayload } from '~/utils/shareOptions'
 describe('toSharePayload', () => {
   it('defaults to a read-only link with no expiry and no password', () => {
     expect(toSharePayload(emptyShareOptions())).toEqual({
-      permission: 'read', expiresAt: null, password: null,
+      permission: 'read',
+      expiresAt: null,
+      password: null,
     })
   })
 
   it('sends null expiry when the checkbox is off, even if a date is set', () => {
-    const o = { ...emptyShareOptions(), useExpiry: false, expiresAt: Date.parse('2030-01-01T00:00:00Z') }
+    const o = {
+      ...emptyShareOptions(),
+      useExpiry: false,
+      expiresAt: Date.parse('2030-01-01T00:00:00Z'),
+    }
     expect(toSharePayload(o).expiresAt).toBeNull()
   })
 
   it('encodes the expiry as ISO when enabled', () => {
-    const o = { ...emptyShareOptions(), useExpiry: true, expiresAt: Date.parse('2030-01-01T12:00:00Z') }
+    const o = {
+      ...emptyShareOptions(),
+      useExpiry: true,
+      expiresAt: Date.parse('2030-01-01T12:00:00Z'),
+    }
     expect(toSharePayload(o).expiresAt).toBe('2030-01-01T12:00:00.000Z')
   })
 
@@ -35,6 +45,8 @@ describe('toSharePayload', () => {
   })
 
   it('passes the permission through', () => {
-    expect(toSharePayload({ ...emptyShareOptions(), permission: 'upload' }).permission).toBe('upload')
+    expect(toSharePayload({ ...emptyShareOptions(), permission: 'upload' }).permission).toBe(
+      'upload',
+    )
   })
 })

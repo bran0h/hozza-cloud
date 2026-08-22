@@ -1,15 +1,16 @@
 import { type Kysely, sql } from 'kysely'
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await db.schema.createTable('file_type_icons')
-    .addColumn('id', 'uuid', c => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
-    .addColumn('match_type', sql`icon_match_type`, c => c.notNull())
-    .addColumn('match_value', sql`citext`, c => c.notNull())
-    .addColumn('icon_key', 'text', c => c.notNull())
+  await db.schema
+    .createTable('file_type_icons')
+    .addColumn('id', 'uuid', (c) => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
+    .addColumn('match_type', sql`icon_match_type`, (c) => c.notNull())
+    .addColumn('match_value', sql`citext`, (c) => c.notNull())
+    .addColumn('icon_key', 'text', (c) => c.notNull())
     .addColumn('label', 'text')
-    .addColumn('updated_by', 'uuid', c => c.references('profiles.id').onDelete('set null'))
-    .addColumn('created_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
-    .addColumn('updated_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
+    .addColumn('updated_by', 'uuid', (c) => c.references('profiles.id').onDelete('set null'))
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
     .addUniqueConstraint('file_type_icons_unique_match', ['match_type', 'match_value'])
     .execute()
 

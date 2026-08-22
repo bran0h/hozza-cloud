@@ -8,7 +8,7 @@ const Body = z.object({
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   await requireFolderWrite(event, body.parentId)
 

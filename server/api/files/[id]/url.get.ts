@@ -21,7 +21,9 @@ export default defineEventHandler(async (event) => {
   const { data: file } = await db
     .from('files')
     .select('id, folder_id, name, mime_type, status, preview_status')
-    .eq('id', fileId).is('deleted_at', null).single()
+    .eq('id', fileId)
+    .is('deleted_at', null)
+    .single()
 
   if (!file) throw createError({ statusCode: 404, message: 'File not found' })
   await requireFolderRead(event, file.folder_id)

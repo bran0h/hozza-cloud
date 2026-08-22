@@ -24,7 +24,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
     const style = [...raw.matchAll(STYLE_RE)].map(([, id, css]) => ({
       'cssr-id': id,
-      'innerHTML': css!.trim(),
+      innerHTML: css!.trim(),
     }))
 
     if (style.length) ctx.ssrContext!.head.push({ style })

@@ -1,4 +1,7 @@
-export interface SelectableItem { id: string, kind: 'folder' | 'file' }
+export interface SelectableItem {
+  id: string
+  kind: 'folder' | 'file'
+}
 
 /**
  * Multi-selection with the modifier conventions people already expect from a
@@ -16,9 +19,9 @@ export function useSelection(order: Ref<SelectableItem[]>) {
   const isEmpty = computed(() => ids.value.size === 0)
   const has = (id: string) => ids.value.has(id)
 
-  const items = computed(() => order.value.filter(i => ids.value.has(i.id)))
-  const folderIds = computed(() => items.value.filter(i => i.kind === 'folder').map(i => i.id))
-  const fileIds = computed(() => items.value.filter(i => i.kind === 'file').map(i => i.id))
+  const items = computed(() => order.value.filter((i) => ids.value.has(i.id)))
+  const folderIds = computed(() => items.value.filter((i) => i.kind === 'folder').map((i) => i.id))
+  const fileIds = computed(() => items.value.filter((i) => i.kind === 'file').map((i) => i.id))
 
   /** The only id when exactly one thing is selected — for rename and open. */
   const only = computed(() => (ids.value.size === 1 ? [...ids.value][0]! : null))
@@ -37,7 +40,7 @@ export function useSelection(order: Ref<SelectableItem[]>) {
   }
 
   function extendTo(id: string) {
-    const list = order.value.map(i => i.id)
+    const list = order.value.map((i) => i.id)
     const from = anchor.value ? list.indexOf(anchor.value) : -1
     const to = list.indexOf(id)
     if (to === -1) return
@@ -65,7 +68,7 @@ export function useSelection(order: Ref<SelectableItem[]>) {
   }
 
   function selectAll() {
-    ids.value = new Set(order.value.map(i => i.id))
+    ids.value = new Set(order.value.map((i) => i.id))
   }
 
   function clear() {
@@ -75,13 +78,25 @@ export function useSelection(order: Ref<SelectableItem[]>) {
 
   /** Drop ids that no longer exist, e.g. after a delete or a navigation. */
   function prune() {
-    const live = new Set(order.value.map(i => i.id))
-    const next = new Set([...ids.value].filter(id => live.has(id)))
+    const live = new Set(order.value.map((i) => i.id))
+    const next = new Set([...ids.value].filter((id) => live.has(id)))
     if (next.size !== ids.value.size) ids.value = next
   }
 
   return {
-    ids, count, isEmpty, has, items, folderIds, fileIds, only,
-    handleClick, handleContextMenu, selectAll, clear, prune, replaceWith,
+    ids,
+    count,
+    isEmpty,
+    has,
+    items,
+    folderIds,
+    fileIds,
+    only,
+    handleClick,
+    handleContextMenu,
+    selectAll,
+    clear,
+    prune,
+    replaceWith,
   }
 }

@@ -16,15 +16,16 @@ watchEffect(() => {
 <template>
   <div class="wrap">
     <NSpin size="large" />
-    <NText
-      depth="3"
-      style="font-size: 13px"
-    >
-      Completing sign in…
-    </NText>
+    <NText depth="3" style="font-size: 13px"> Completing sign in… </NText>
   </div>
 </template>
 
 <style scoped>
-.wrap { min-height: 100vh; display: grid; place-items: center; gap: 16px; align-content: center; }
+.wrap {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  gap: 16px;
+  align-content: center;
+}
 </style>

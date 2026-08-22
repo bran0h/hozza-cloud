@@ -1,9 +1,6 @@
 import { type Kysely, sql } from 'kysely'
 
-export const ADMIN_EMAILS = [
-  'hozzova.lucka@gmail.com',
-  'brankohozza@gmail.com',
-]
+export const ADMIN_EMAILS = ['hozzova.lucka@gmail.com', 'brankohozza@gmail.com']
 
 /**
  * Idempotent, so this runs on every deploy and the admin list in the repo stays

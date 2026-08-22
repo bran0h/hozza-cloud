@@ -1,5 +1,9 @@
 interface IconMap {
-  rules: { extension: Record<string, string>, mime: Record<string, string>, mime_prefix: Record<string, string> }
+  rules: {
+    extension: Record<string, string>
+    mime: Record<string, string>
+    mime_prefix: Record<string, string>
+  }
   fallback: string
 }
 
@@ -31,8 +35,7 @@ export function useIcons() {
 
     try {
       map.value = await $fetch<IconMap>('/api/icons', { headers })
-    }
-    catch (err) {
+    } catch (err) {
       // Icons are decoration. Losing them should not take down the folder view.
       console.warn('[icons] could not load the icon map, using the default', err)
       map.value = FALLBACK
@@ -45,10 +48,10 @@ export function useIcons() {
     const ext = extension?.toLowerCase()
     const mime = mimeType?.toLowerCase() ?? ''
     return (
-      (ext && m.rules.extension[ext])
-      || m.rules.mime[mime]
-      || m.rules.mime_prefix[mime.split('/')[0] ?? '']
-      || m.fallback
+      (ext && m.rules.extension[ext]) ||
+      m.rules.mime[mime] ||
+      m.rules.mime_prefix[mime.split('/')[0] ?? ''] ||
+      m.fallback
     )
   }
 

@@ -17,50 +17,21 @@ async function signOut() {
 
 <template>
   <NLayout position="absolute">
-    <NLayoutHeader
-      bordered
-      class="hdr"
-      :style="{ backgroundColor: headerBg }"
-    >
-      <NSpace
-        align="center"
-        justify="space-between"
-        :wrap="false"
-        class="hdr-inner"
-      >
-        <NuxtLink
-          to="/drive"
-          aria-label="Go to your drive"
-        >
+    <NLayoutHeader bordered class="hdr" :style="{ backgroundColor: headerBg }">
+      <NSpace align="center" justify="space-between" :wrap="false" class="hdr-inner">
+        <NuxtLink to="/drive" aria-label="Go to your drive">
           <BrandLogo />
         </NuxtLink>
-        <NSpace
-          align="center"
-          :wrap="false"
-        >
+        <NSpace align="center" :wrap="false">
           <ThemeToggle />
-          <NText
-            depth="3"
-            class="email"
-          >
+          <NText depth="3" class="email">
             {{ user?.email }}
           </NText>
-          <NButton
-            quaternary
-            size="small"
-            @click="signOut"
-          >
-            Sign out
-          </NButton>
+          <NButton quaternary size="small" @click="signOut"> Sign out </NButton>
         </NSpace>
       </NSpace>
     </NLayoutHeader>
-    <NLayout
-      position="absolute"
-      style="top: 56px"
-      class="content"
-      content-class="content-inner"
-    >
+    <NLayout position="absolute" style="top: 56px" class="content" content-class="content-inner">
       <slot />
     </NLayout>
   </NLayout>
@@ -73,17 +44,30 @@ async function signOut() {
   align-items: center;
   padding: 0 20px;
 }
-.hdr-inner { width: 100%; min-width: 0; }
-:deep(.content-inner) { padding: 24px; }
-@media (max-width: 760px) {
-  :deep(.content-inner) { padding: 14px 12px 32px; }
+.hdr-inner {
+  width: 100%;
+  min-width: 0;
 }
-.email { font-size: 13px; }
+:deep(.content-inner) {
+  padding: 24px;
+}
+@media (max-width: 760px) {
+  :deep(.content-inner) {
+    padding: 14px 12px 32px;
+  }
+}
+.email {
+  font-size: 13px;
+}
 
 /* The email is the first thing to go: the logo identifies the app and the
    sign-out control has to stay reachable. */
 @media (max-width: 720px) {
-  .hdr { padding: 0 12px; }
-  .email { display: none; }
+  .hdr {
+    padding: 0 12px;
+  }
+  .email {
+    display: none;
+  }
 }
 </style>

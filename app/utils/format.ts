@@ -15,7 +15,9 @@ export function formatDate(iso: string): string {
   const now = new Date()
   const sameYear = d.getFullYear() === now.getFullYear()
   return d.toLocaleDateString(undefined, {
-    day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }),
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
   })
 }
 
@@ -64,7 +66,10 @@ export function formatDateTime(iso: string | null | undefined): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   return d.toLocaleString(undefined, {
-    day: 'numeric', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   })
 }

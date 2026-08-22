@@ -64,17 +64,17 @@ deployments the platform supplies the environment instead.
 
 ## Migrations
 
-An Adonis-style runner over Kysely. `rollback` reverses the last *batch*, not
+An Adonis-style runner over Kysely. `rollback` reverses the last _batch_, not
 the last file.
 
-| Command | Does |
-|---|---|
-| `pnpm db:make <name>` | scaffold a timestamped migration |
-| `pnpm db:migrate` | run all pending as one batch |
-| `pnpm db:rollback` | reverse the last batch (`--step=N`, `--batch=N`) |
-| `pnpm db:status` | applied / pending table |
-| `pnpm db:fresh --force` | drop schema public and re-migrate (dev only) |
-| `pnpm db:seed` | run seeders |
+| Command                 | Does                                             |
+| ----------------------- | ------------------------------------------------ |
+| `pnpm db:make <name>`   | scaffold a timestamped migration                 |
+| `pnpm db:migrate`       | run all pending as one batch                     |
+| `pnpm db:rollback`      | reverse the last batch (`--step=N`, `--batch=N`) |
+| `pnpm db:status`        | applied / pending table                          |
+| `pnpm db:fresh --force` | drop schema public and re-migrate (dev only)     |
+| `pnpm db:seed`          | run seeders                                      |
 
 Each migration runs in its own transaction. Postgres has transactional DDL, so a
 migration that throws halfway leaves nothing behind. The runner also takes a
@@ -129,7 +129,7 @@ Password gates are scoped per share: unlocking one link does not unlock another.
 ## Toolbar and menus
 
 The toolbar holds only what applies to the folder you are in: the grid/list
-toggle, New folder and Upload. Everything that acts on a *selection* —
+toggle, New folder and Upload. Everything that acts on a _selection_ —
 open, download, details, share, rename, trash — is on the right-click menu, so
 the toolbar does not grow a new button per capability.
 
@@ -158,7 +158,8 @@ files count: a reserved-but-never-uploaded row has no bytes behind it in R2.
 ## Quality gates
 
 ```bash
-pnpm lint          # ESLint (@nuxt/eslint), eslint . --fix to autofix
+pnpm format        # Prettier, --check to verify without writing
+pnpm lint          # ESLint (correctness only), eslint . --fix to autofix
 pnpm typecheck     # vue-tsc across app, server and shared
 pnpm db:types      # regenerate types/database.types.ts from the live schema
 ```
@@ -167,6 +168,12 @@ pnpm db:types      # regenerate types/database.types.ts from the live schema
 and reads `DATABASE_URL` from `.env`. **Re-run it after any migration that
 changes the schema** — without the generated types every Supabase query resolves
 to `never` and typecheck reports errors across every endpoint.
+
+**Prettier owns formatting; ESLint owns correctness.** `@nuxt/eslint`'s
+stylistic rules are switched off (`eslint.config.stylistic: false`) — with both
+enabled, `eslint --fix` and format-on-save rewrite each other's output on every
+save. Format-on-save is configured in `.vscode/settings.json`, and a husky
+pre-commit hook runs `lint-staged` (Prettier then ESLint) over staged files.
 
 TypeScript is pinned to 6.x via a `pnpm.overrides` entry: typescript-eslint does
 not support TS 7 yet, and a stray transitive copy is enough to make ESLint refuse

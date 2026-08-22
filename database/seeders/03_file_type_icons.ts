@@ -5,7 +5,9 @@ import { type Kysely, sql } from 'kysely'
  * case should not cost a presign round-trip. Admin overrides replace icon_key
  * with an R2 key later.
  */
-const ICONS: Array<[matchType: 'extension' | 'mime' | 'mime_prefix', value: string, icon: string, label: string]> = [
+const ICONS: Array<
+  [matchType: 'extension' | 'mime' | 'mime_prefix', value: string, icon: string, label: string]
+> = [
   ['mime_prefix', 'image', 'image', 'Images'],
   ['mime_prefix', 'video', 'video', 'Video'],
   ['mime_prefix', 'audio', 'audio', 'Audio'],

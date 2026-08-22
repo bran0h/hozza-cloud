@@ -13,17 +13,28 @@ export async function listShareFolder(event: H3Event, share: ResolvedShare, fold
   const { data: folder } = await db
     .from('folders')
     .select('id, name, parent_id, ancestor_ids')
-    .eq('id', folderId).is('deleted_at', null).maybeSingle()
+    .eq('id', folderId)
+    .is('deleted_at', null)
+    .maybeSingle()
 
   if (!folder) throw createError({ statusCode: 404, message: 'Not found' })
 
   const [{ data: folders }, { data: files }, { data: crumbRows }] = await Promise.all([
-    db.from('folders')
+    db
+      .from('folders')
       .select('id, name, created_at, updated_at')
-      .eq('parent_id', folderId).is('deleted_at', null).order('name'),
-    db.from('files')
-      .select('id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at')
-      .eq('folder_id', folderId).is('deleted_at', null).eq('status', 'ready').order('name'),
+      .eq('parent_id', folderId)
+      .is('deleted_at', null)
+      .order('name'),
+    db
+      .from('files')
+      .select(
+        'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at',
+      )
+      .eq('folder_id', folderId)
+      .is('deleted_at', null)
+      .eq('status', 'ready')
+      .order('name'),
     folder.ancestor_ids.length
       ? db.from('folders').select('id, name').in('id', folder.ancestor_ids)
       : Promise.resolve({ data: [] as any[] }),
@@ -42,10 +53,14 @@ export async function listShareFolder(event: H3Event, share: ResolvedShare, fold
   // can_read_folder() gate would reject them; the subtree is already known to
   // be inside the share, so summing directly is both correct and cheaper.
   const { data: childSizes } = await db.rpc('share_child_sizes', { p_parent_id: folderId })
-  const sizeByFolder = new Map<string, { size: number, files: number }>(
-    (childSizes ?? []).map((r: any) => [r.folder_id as string, {
-      size: Number(r.size_bytes), files: Number(r.file_count),
-    }]),
+  const sizeByFolder = new Map<string, { size: number; files: number }>(
+    (childSizes ?? []).map((r: any) => [
+      r.folder_id as string,
+      {
+        size: Number(r.size_bytes),
+        files: Number(r.file_count),
+      },
+    ]),
   )
 
   return {

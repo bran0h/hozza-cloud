@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { type SelectableItem, useSelection } from '~/composables/useSelection'
 
 const order = (...ids: string[]): SelectableItem[] =>
-  ids.map(id => ({ id, kind: id.startsWith('d') ? 'folder' : 'file' }))
+  ids.map((id) => ({ id, kind: id.startsWith('d') ? 'folder' : 'file' }))
 
 const click = (opts: Partial<MouseEvent> = {}) =>
   ({ shiftKey: false, metaKey: false, ctrlKey: false, ...opts }) as MouseEvent

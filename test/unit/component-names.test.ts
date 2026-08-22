@@ -25,7 +25,7 @@ function walk(dir: string): string[] {
 /** Mirrors Nuxt's auto-import naming, including prefix de-duplication. */
 function registeredName(file: string): string {
   const rel = relative(COMPONENTS_DIR, file).replace(/\.vue$/, '')
-  const segments = rel.split('/').map(s => s[0]!.toUpperCase() + s.slice(1))
+  const segments = rel.split('/').map((s) => s[0]!.toUpperCase() + s.slice(1))
 
   let name = ''
   for (const segment of segments) {
@@ -38,17 +38,18 @@ function registeredName(file: string): string {
   return name
 }
 
-const componentFiles = walk(COMPONENTS_DIR).filter(f => f.endsWith('.vue'))
+const componentFiles = walk(COMPONENTS_DIR).filter((f) => f.endsWith('.vue'))
 const registered = new Set(componentFiles.map(registeredName))
 
 // Components Nuxt provides itself, plus naive-ui's, which are imported explicitly.
-const BUILT_IN = /^(NuxtPage|NuxtLayout|NuxtLink|NuxtLoadingIndicator|NuxtErrorBoundary|NuxtIsland|NuxtImg|NuxtPicture|ClientOnly|DevOnly|Teleport|Transition|TransitionGroup|KeepAlive|Suspense|Component)$/
+const BUILT_IN =
+  /^(NuxtPage|NuxtLayout|NuxtLink|NuxtLoadingIndicator|NuxtErrorBoundary|NuxtIsland|NuxtImg|NuxtPicture|ClientOnly|DevOnly|Teleport|Transition|TransitionGroup|KeepAlive|Suspense|Component)$/
 
 const templateFiles = [
   ...walk(join(ROOT, 'app/pages')),
   ...componentFiles,
   ...walk(join(ROOT, 'app/layouts')),
-].filter(f => f.endsWith('.vue'))
+].filter((f) => f.endsWith('.vue'))
 
 describe('component references resolve', () => {
   it('finds the component files it is meant to check', () => {
@@ -59,13 +60,11 @@ describe('component references resolve', () => {
     expect(registered.has('ShareShareModal')).toBe(false)
   })
 
-  it.each(templateFiles.map(f => [relative(ROOT, f), f]))('%s', (_label, file) => {
+  it.each(templateFiles.map((f) => [relative(ROOT, f), f]))('%s', (_label, file) => {
     const src = readFileSync(file, 'utf8')
     const template = src.slice(src.indexOf('<template>'))
 
-    const used = new Set(
-      [...template.matchAll(/<([A-Z][A-Za-z0-9]*)[\s/>]/g)].map(m => m[1]!),
-    )
+    const used = new Set([...template.matchAll(/<([A-Z][A-Za-z0-9]*)[\s/>]/g)].map((m) => m[1]!))
 
     // Anything explicitly imported in the script block is resolved, whatever
     // its source — naive-ui components, local .vue files, everything.
@@ -73,7 +72,11 @@ describe('component references resolve', () => {
     const imported = new Set<string>()
     for (const m of script.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from/gs)) {
       for (const part of m[1]!.split(',')) {
-        const ident = part.trim().split(/\s+as\s+/).pop()?.trim()
+        const ident = part
+          .trim()
+          .split(/\s+as\s+/)
+          .pop()
+          ?.trim()
         if (ident) imported.add(ident)
       }
     }
@@ -81,8 +84,8 @@ describe('component references resolve', () => {
       imported.add(m[1]!)
     }
 
-    const unresolved = [...used].filter(name =>
-      !registered.has(name) && !imported.has(name) && !BUILT_IN.test(name),
+    const unresolved = [...used].filter(
+      (name) => !registered.has(name) && !imported.has(name) && !BUILT_IN.test(name),
     )
 
     expect(unresolved, `unresolved in ${relative(ROOT, file)}`).toEqual([])

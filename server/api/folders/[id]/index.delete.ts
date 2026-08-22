@@ -15,7 +15,11 @@ export default defineEventHandler(async (event) => {
 
   const db = adminDb(event)
   const { data: folder } = await db
-    .from('folders').select('id, parent_id').eq('id', folderId).is('deleted_at', null).single()
+    .from('folders')
+    .select('id, parent_id')
+    .eq('id', folderId)
+    .is('deleted_at', null)
+    .single()
   if (!folder) throw createError({ statusCode: 404, message: 'Folder not found' })
   if (folder.parent_id === null) {
     throw createError({ statusCode: 400, message: 'The root folder cannot be deleted' })
@@ -24,7 +28,10 @@ export default defineEventHandler(async (event) => {
   const now = new Date().toISOString()
 
   const { data: subtree } = await db
-    .from('folders').select('id').contains('ancestor_ids', [folderId]).is('deleted_at', null)
+    .from('folders')
+    .select('id')
+    .contains('ancestor_ids', [folderId])
+    .is('deleted_at', null)
   const ids = [folderId, ...(subtree ?? []).map((r: any) => r.id)]
 
   await db.from('files').update({ deleted_at: now }).in('folder_id', ids).is('deleted_at', null)

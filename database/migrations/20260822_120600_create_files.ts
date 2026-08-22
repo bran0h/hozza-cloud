@@ -1,23 +1,28 @@
 import { type Kysely, sql } from 'kysely'
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await db.schema.createTable('files')
-    .addColumn('id', 'uuid', c => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
-    .addColumn('folder_id', 'uuid', c => c.notNull().references('folders.id').onDelete('cascade'))
-    .addColumn('owner_id', 'uuid', c => c.notNull().references('profiles.id').onDelete('cascade'))
-    .addColumn('name', 'text', c => c.notNull())
+  await db.schema
+    .createTable('files')
+    .addColumn('id', 'uuid', (c) => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
+    .addColumn('folder_id', 'uuid', (c) => c.notNull().references('folders.id').onDelete('cascade'))
+    .addColumn('owner_id', 'uuid', (c) => c.notNull().references('profiles.id').onDelete('cascade'))
+    .addColumn('name', 'text', (c) => c.notNull())
     .addColumn('extension', sql`citext`)
-    .addColumn('mime_type', 'text', c => c.notNull())
-    .addColumn('size_bytes', 'bigint', c => c.notNull())
+    .addColumn('mime_type', 'text', (c) => c.notNull())
+    .addColumn('size_bytes', 'bigint', (c) => c.notNull())
     .addColumn('checksum', 'text')
-    .addColumn('status', sql`file_status`, c => c.notNull().defaultTo(sql`'pending'::file_status`))
+    .addColumn('status', sql`file_status`, (c) =>
+      c.notNull().defaultTo(sql`'pending'::file_status`),
+    )
     .addColumn('width', 'integer')
     .addColumn('height', 'integer')
     .addColumn('duration_seconds', sql`numeric(10,3)`)
-    .addColumn('preview_status', sql`preview_status`, c => c.notNull().defaultTo(sql`'none'::preview_status`))
+    .addColumn('preview_status', sql`preview_status`, (c) =>
+      c.notNull().defaultTo(sql`'none'::preview_status`),
+    )
     .addColumn('preview_updated_at', 'timestamptz')
-    .addColumn('created_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
-    .addColumn('updated_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
     .addColumn('deleted_at', 'timestamptz')
     .addCheckConstraint('files_name_not_blank', sql`length(btrim(name)) > 0`)
     .addCheckConstraint('files_size_non_negative', sql`size_bytes >= 0`)

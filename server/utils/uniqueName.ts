@@ -4,9 +4,16 @@
  *
  * Shared by the signed-in and public-share upload paths.
  */
-export async function uniqueNameInFolder(db: any, folderId: string, wanted: string): Promise<string> {
+export async function uniqueNameInFolder(
+  db: any,
+  folderId: string,
+  wanted: string,
+): Promise<string> {
   const { data } = await db
-    .from('files').select('name').eq('folder_id', folderId).is('deleted_at', null)
+    .from('files')
+    .select('name')
+    .eq('folder_id', folderId)
+    .is('deleted_at', null)
   const taken = new Set<string>((data ?? []).map((r: any) => r.name.toLowerCase()))
   if (!taken.has(wanted.toLowerCase())) return wanted
 

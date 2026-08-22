@@ -7,7 +7,7 @@
  */
 export async function buildPath(
   db: any,
-  folder: { id: string, name: string, ancestor_ids: string[] } | null,
+  folder: { id: string; name: string; ancestor_ids: string[] } | null,
 ): Promise<string[]> {
   if (!folder) return []
   if (!folder.ancestor_ids.length) return [folder.name]
@@ -16,7 +16,7 @@ export async function buildPath(
   const byId = new Map((data ?? []).map((r: any) => [r.id, r.name as string]))
 
   return [
-    ...folder.ancestor_ids.map((id: string) => byId.get(id)).filter(Boolean) as string[],
+    ...(folder.ancestor_ids.map((id: string) => byId.get(id)).filter(Boolean) as string[]),
     folder.name,
   ]
 }

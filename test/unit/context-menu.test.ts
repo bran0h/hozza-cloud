@@ -38,11 +38,11 @@ const DIVIDER_KEYS = /^d[\w-]*$/
 const normalise = (k: string) => (k.startsWith('sort:') ? 'sort:*' : k)
 
 const offered = new Set([
-  ...[...optionsBlock.matchAll(/key:\s*'([a-z:-]+)'/g)].map(m => normalise(m[1]!)),
+  ...[...optionsBlock.matchAll(/key:\s*'([a-z:-]+)'/g)].map((m) => normalise(m[1]!)),
   ...(/key:\s*`sort:\$\{/.test(optionsBlock) ? ['sort:*'] : []),
 ])
 const handled = new Set([
-  ...[...handlerBlock.matchAll(/case\s*'([a-z:-]+)':/g)].map(m => normalise(m[1]!)),
+  ...[...handlerBlock.matchAll(/case\s*'([a-z:-]+)':/g)].map((m) => normalise(m[1]!)),
   ...(/key\.startsWith\('sort:'\)/.test(handlerBlock) ? ['sort:*'] : []),
 ])
 
@@ -68,13 +68,14 @@ describe('context menu', () => {
   })
 
   it('every handled action is actually reachable from the menu', () => {
-    const unreachable = [...handled].filter(k => !offered.has(k))
+    const unreachable = [...handled].filter((k) => !offered.has(k))
     expect(unreachable, 'handled but never offered — dead code').toEqual([])
   })
 
   it('every menu entry does something when clicked', () => {
-    const inert = [...offered].filter(k =>
-      !handled.has(k) && !INERT.has(k) && !DIVIDER_KEYS.test(k))
+    const inert = [...offered].filter(
+      (k) => !handled.has(k) && !INERT.has(k) && !DIVIDER_KEYS.test(k),
+    )
     expect(inert, 'offered but unhandled — clicking does nothing').toEqual([])
   })
 })

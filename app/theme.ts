@@ -7,7 +7,6 @@ export const themeOverrides: GlobalThemeOverrides = {
     primaryColorPressed: '#2563eb',
     primaryColorSuppl: '#3b82f6',
     borderRadius: '8px',
-    fontFamily:
-      'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
 }

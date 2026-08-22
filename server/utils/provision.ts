@@ -23,12 +23,14 @@ export async function ensureProvisioned(event: H3Event, user: CurrentUser): Prom
     })
   }
 
-  const { data: profile } = await db
-    .from('profiles').select('id').eq('id', user.id).maybeSingle()
+  const { data: profile } = await db.from('profiles').select('id').eq('id', user.id).maybeSingle()
 
   if (!profile) {
     const { data: listed } = await db
-      .from('admin_emails').select('email').eq('email', user.email).maybeSingle()
+      .from('admin_emails')
+      .select('email')
+      .eq('email', user.email)
+      .maybeSingle()
 
     const meta = (user.claims.user_metadata ?? {}) as Record<string, string>
     const { error } = await db.from('profiles').insert({
@@ -40,7 +42,10 @@ export async function ensureProvisioned(event: H3Event, user: CurrentUser): Prom
     })
     // 23505 means another in-flight request won the race — that is fine.
     if (error && error.code !== '23505') {
-      throw createError({ statusCode: 500, message: `Could not create your profile: ${error.message}` })
+      throw createError({
+        statusCode: 500,
+        message: `Could not create your profile: ${error.message}`,
+      })
     }
   }
 
@@ -50,7 +55,8 @@ export async function ensureProvisioned(event: H3Event, user: CurrentUser): Prom
   const { data: created, error } = await db
     .from('folders')
     .insert({ owner_id: user.id, name: 'My Drive', parent_id: null })
-    .select('id').single()
+    .select('id')
+    .single()
 
   if (error) {
     // folders_one_root fired: a concurrent request created it first.
@@ -65,8 +71,11 @@ export async function ensureProvisioned(event: H3Event, user: CurrentUser): Prom
 
 async function findRoot(db: any, ownerId: string): Promise<string | null> {
   const { data } = await db
-    .from('folders').select('id')
-    .eq('owner_id', ownerId).is('parent_id', null).is('deleted_at', null)
+    .from('folders')
+    .select('id')
+    .eq('owner_id', ownerId)
+    .is('parent_id', null)
+    .is('deleted_at', null)
     .maybeSingle()
   return data?.id ?? null
 }

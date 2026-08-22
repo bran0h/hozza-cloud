@@ -2,7 +2,7 @@
 import { NAvatar, NModal, NSpin, NTag, NText } from 'naive-ui'
 import { formatBytes, formatDateTime, formatDuration, formatFileType } from '~/utils/format'
 
-const props = defineProps<{ target: { id: string, kind: 'folder' | 'file' } | null }>()
+const props = defineProps<{ target: { id: string; kind: 'folder' | 'file' } | null }>()
 const show = defineModel<boolean>('show', { required: true })
 
 const endpoint = computed(() => {
@@ -23,18 +23,16 @@ async function load() {
   details.value = null
   try {
     details.value = await $fetch<any>(endpoint.value)
-  }
-  catch (e: any) {
+  } catch (e: any) {
     failed.value = e?.data?.message ?? 'Could not load details'
-  }
-  finally {
+  } finally {
     pending.value = false
   }
 }
 
 // Refetch on open rather than caching: sizes and share counts move, and a stale
 // panel is worse than a brief spinner.
-watch(show, open => open && load())
+watch(show, (open) => open && load())
 watch(endpoint, () => show.value && load())
 
 const isFolder = computed(() => details.value?.kind === 'folder')
@@ -74,9 +72,19 @@ const rows = computed(() => {
   if (isFolder.value) {
     return [
       ...common,
-      ['Contents', `${d.fileCount} file${d.fileCount === 1 ? '' : 's'}, ${d.subfolderCount} subfolder${d.subfolderCount === 1 ? '' : 's'}`],
+      [
+        'Contents',
+        `${d.fileCount} file${d.fileCount === 1 ? '' : 's'}, ${d.subfolderCount} subfolder${d.subfolderCount === 1 ? '' : 's'}`,
+      ],
       ['Total size', formatBytes(d.sizeBytes)],
-      ['Shared with', d.shareCount === null ? null : d.shareCount === 0 ? 'Nobody' : `${d.shareCount} link${d.shareCount === 1 ? '' : 's'} or person`],
+      [
+        'Shared with',
+        d.shareCount === null
+          ? null
+          : d.shareCount === 0
+            ? 'Nobody'
+            : `${d.shareCount} link${d.shareCount === 1 ? '' : 's'} or person`,
+      ],
       ['Your access', d.permission],
     ].filter(([, v]) => v != null && v !== '')
   }
@@ -103,17 +111,11 @@ const rows = computed(() => {
     :title="isFolder ? 'Folder details' : 'File details'"
   >
     <NSpin :show="pending">
-      <NText
-        v-if="failed"
-        type="error"
-      >
+      <NText v-if="failed" type="error">
         {{ failed }}
       </NText>
 
-      <div
-        v-else-if="details"
-        class="wrap"
-      >
+      <div v-else-if="details" class="wrap">
         <div class="hero">
           <img
             v-if="!isFolder && details.previewStatus === 'ready'"
@@ -143,10 +145,7 @@ const rows = computed(() => {
         </div>
 
         <dl class="rows">
-          <template
-            v-for="[label, value] in rows"
-            :key="label"
-          >
+          <template v-for="[label, value] in rows" :key="label">
             <dt>{{ label }}</dt>
             <dd>
               <NAvatar
@@ -173,11 +172,35 @@ const rows = computed(() => {
 </template>
 
 <style scoped>
-.wrap { min-height: 120px; }
-.hero { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-.thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; flex: none; }
-.icon { width: 44px; height: 44px; flex: none; opacity: .85; }
-.title { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.wrap {
+  min-height: 120px;
+}
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex: none;
+}
+.icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  opacity: 0.85;
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
 
 .rows {
   display: grid;
@@ -186,14 +209,36 @@ const rows = computed(() => {
   margin: 0;
   font-size: 13px;
 }
-dt { opacity: .6; }
-dd { margin: 0; min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-.sub { font-size: 12px; }
-.av { flex: none; }
+dt {
+  opacity: 0.6;
+}
+dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.sub {
+  font-size: 12px;
+}
+.av {
+  flex: none;
+}
 
 @media (max-width: 480px) {
-  .rows { grid-template-columns: 1fr; gap: 2px 0; }
-  dt { margin-top: 8px; }
+  .rows {
+    grid-template-columns: 1fr;
+    gap: 2px 0;
+  }
+  dt {
+    margin-top: 8px;
+  }
 }
 </style>

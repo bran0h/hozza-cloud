@@ -3,7 +3,7 @@ import { doctor } from './doctor'
 import { fresh, make, rollback, run, seed, status } from './migrator'
 
 function flag(name: string): string | undefined {
-  const hit = process.argv.find(a => a.startsWith(`--${name}=`))
+  const hit = process.argv.find((a) => a.startsWith(`--${name}=`))
   if (hit) return hit.split('=')[1]
   return process.argv.includes(`--${name}`) ? 'true' : undefined
 }
@@ -68,8 +68,7 @@ async function main() {
         console.log(HELP)
         process.exitCode = 1
     }
-  }
-  finally {
+  } finally {
     await db.destroy()
   }
 }

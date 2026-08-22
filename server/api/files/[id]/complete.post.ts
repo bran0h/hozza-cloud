@@ -19,7 +19,7 @@ const Body = z.object({
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const fileId = getRouterParam(event, 'id')!
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   const db = adminDb(event)
   const { data: file } = await db
@@ -48,9 +48,8 @@ export default defineEventHandler(async (event) => {
 
   // A thumbnail is best-effort — a video codec the browser cannot decode must
   // not fail the upload, it just falls back to the file-type icon.
-  const previewStatus = file.preview_status === 'none'
-    ? 'none'
-    : body.hasPreview ? 'ready' : 'unsupported'
+  const previewStatus =
+    file.preview_status === 'none' ? 'none' : body.hasPreview ? 'ready' : 'unsupported'
 
   const { data: updated, error } = await db
     .from('files')
@@ -64,7 +63,9 @@ export default defineEventHandler(async (event) => {
       preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
     })
     .eq('id', fileId)
-    .select('id, name, mime_type, size_bytes, status, preview_status, width, height, duration_seconds')
+    .select(
+      'id, name, mime_type, size_bytes, status, preview_status, width, height, duration_seconds',
+    )
     .single()
 
   if (error) throw createError({ statusCode: 500, message: error.message })

@@ -15,11 +15,7 @@ import {
   useDialog,
   useMessage,
 } from 'naive-ui'
-import {
-  SORT_LABELS,
-  type SortKey,
-  sortItems,
-} from '~/composables/useDrivePrefs'
+import { SORT_LABELS, type SortKey, sortItems } from '~/composables/useDrivePrefs'
 import type { SelectableItem } from '~/composables/useSelection'
 import type { FileRow, FolderRow } from '~~/shared/types'
 
@@ -35,46 +31,41 @@ const { enqueue, items: uploads } = useUploader()
 // client never has to know the root's id up front.
 const folderKey = computed(() => (route.params.id as string) || 'root')
 
-const { data, pending, error, refresh } = await useFetch(
-  () => `/api/folders/${folderKey.value}`,
-  { key: () => `folder-${folderKey.value}`, watch: [folderKey] },
-)
+const { data, pending, error, refresh } = await useFetch(() => `/api/folders/${folderKey.value}`, {
+  key: () => `folder-${folderKey.value}`,
+  watch: [folderKey],
+})
 
 await loadIcons()
 useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
 const canWrite = computed(
-  () =>
-    data.value?.permission === 'owner' || data.value?.permission === 'upload',
+  () => data.value?.permission === 'owner' || data.value?.permission === 'upload',
 )
 const isOwner = computed(() => data.value?.permission === 'owner')
+// Folders shared with you count as content. Without them a recipient whose own
+// drive is empty gets "Drop files here to upload" and never sees what was
+// shared with them — the shared section lives in this branch's v-else.
 const isEmpty = computed(
-  () => !data.value?.folders.length && !data.value?.files.length,
+  () =>
+    !data.value?.folders.length && !data.value?.files.length && !data.value?.sharedWithMe?.length,
 )
 
 // Folders always precede files, and each group is sorted independently — the
 // alternative (one mixed list) makes a folder impossible to find once a
 // directory has more than a screenful of files in it.
 const sortedFolders = computed(() =>
-  sortItems<FolderRow>(
-    (data.value?.folders ?? []) as FolderRow[],
-    sortKey.value,
-    sortDir.value,
-  ),
+  sortItems<FolderRow>((data.value?.folders ?? []) as FolderRow[], sortKey.value, sortDir.value),
 )
 const sortedFiles = computed(() =>
-  sortItems<FileRow>(
-    (data.value?.files ?? []) as FileRow[],
-    sortKey.value,
-    sortDir.value,
-  ),
+  sortItems<FileRow>((data.value?.files ?? []) as FileRow[], sortKey.value, sortDir.value),
 )
 
 // ── selection ───────────────────────────────────────────────────────────────
 // Displayed order, so Shift-click extends across what the user actually sees.
 const displayOrder = computed<SelectableItem[]>(() => [
-  ...sortedFolders.value.map(f => ({ id: f.id, kind: 'folder' as const })),
-  ...sortedFiles.value.map(f => ({ id: f.id, kind: 'file' as const })),
+  ...sortedFolders.value.map((f) => ({ id: f.id, kind: 'folder' as const })),
+  ...sortedFiles.value.map((f) => ({ id: f.id, kind: 'file' as const })),
 ])
 const selection = useSelection(displayOrder)
 
@@ -89,8 +80,7 @@ function onKeydown(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
     e.preventDefault()
     selection.selectAll()
-  }
-  else if (e.key === 'Escape') {
+  } else if (e.key === 'Escape') {
     selection.clear()
   }
 }
@@ -106,8 +96,8 @@ const canModifySelection = computed(() => {
   if (!canWrite.value || selection.isEmpty.value || !data.value) return false
   if (isOwner.value) return true
   return (
-    selection.fileIds.value.length === selection.count.value
-    && selection.fileIds.value.every((id) => {
+    selection.fileIds.value.length === selection.count.value &&
+    selection.fileIds.value.every((id) => {
       const f = data.value!.files.find((x: any) => x.id === id)
       return f?.owner_id === user.value?.id
     })
@@ -115,16 +105,14 @@ const canModifySelection = computed(() => {
 })
 
 const selectedFolder = computed(
-  () =>
-    data.value?.folders.find((f: any) => f.id === selection.only.value) ?? null,
+  () => data.value?.folders.find((f: any) => f.id === selection.only.value) ?? null,
 )
 const selectedFile = computed(
-  () =>
-    data.value?.files.find((f: any) => f.id === selection.only.value) ?? null,
+  () => data.value?.files.find((f: any) => f.id === selection.only.value) ?? null,
 )
 
 /** Columns in the list header, in render order. */
-const COLUMNS: Array<{ key: SortKey, cls: string }> = [
+const COLUMNS: Array<{ key: SortKey; cls: string }> = [
   { key: 'name', cls: 'col-name' },
   { key: 'type', cls: 'col-type' },
   { key: 'owner', cls: 'col-owner' },
@@ -153,8 +141,7 @@ function pickFiles() {
 
 function onPicked(e: Event) {
   const input = e.target as HTMLInputElement
-  if (input.files?.length && data.value)
-    enqueue(input.files, data.value.folder.id)
+  if (input.files?.length && data.value) enqueue(input.files, data.value.folder.id)
   input.value = ''
 }
 
@@ -184,7 +171,7 @@ function onDragLeave() {
 
 // refresh the listing once the queue drains
 watch(
-  () => uploads.value.filter(u => u.state === 'done').length,
+  () => uploads.value.filter((u) => u.state === 'done').length,
   (now, before) => {
     if (now > before) refresh()
   },
@@ -199,7 +186,7 @@ async function onFolderCreated() {
 
 // ── details ─────────────────────────────────────────────────────────────────
 const showDetails = ref(false)
-const detailsTarget = ref<{ id: string, kind: 'folder' | 'file' } | null>(null)
+const detailsTarget = ref<{ id: string; kind: 'folder' | 'file' } | null>(null)
 
 function openDetails() {
   const id = selection.only.value
@@ -210,18 +197,16 @@ function openDetails() {
 
 // ── sharing ─────────────────────────────────────────────────────────────────
 const showShare = ref(false)
-const shareTarget = ref<{ id: string, name: string } | null>(null)
+const shareTarget = ref<{ id: string; name: string } | null>(null)
 
-function openShare(target?: { id: string, name: string }) {
+function openShare(target?: { id: string; name: string }) {
   // Sharing a selected subfolder, or the folder you are currently looking at.
-  shareTarget.value
-    = target
-      ?? (selectedFolder.value
-        ? { id: selectedFolder.value.id, name: selectedFolder.value.name }
-        : null)
-      ?? (data.value
-        ? { id: data.value.folder.id, name: data.value.folder.name }
-        : null)
+  shareTarget.value =
+    target ??
+    (selectedFolder.value
+      ? { id: selectedFolder.value.id, name: selectedFolder.value.name }
+      : null) ??
+    (data.value ? { id: data.value.folder.id, name: data.value.folder.name } : null)
   if (shareTarget.value) showShare.value = true
 }
 
@@ -232,12 +217,10 @@ function openContextMenu(e: MouseEvent, id?: string) {
   if (id) {
     // Keeps an existing multi-selection when the target is part of it.
     selection.handleContextMenu(id)
-  }
-  else {
+  } else {
     // Cards stop propagation, but guard here too: a bubbled event would clear
     // the selection and swap the item menu for the background one.
-    if ((e.target as HTMLElement | null)?.closest('[data-browser-item]'))
-      return
+    if ((e.target as HTMLElement | null)?.closest('[data-browser-item]')) return
     selection.clear()
   }
 
@@ -271,7 +254,7 @@ const menuOptions = computed<DropdownOption[]>(() => {
         label: `Sort by ${SORT_LABELS[sortKey.value].toLowerCase()}`,
         key: 'sort',
         children: [
-          ...(Object.keys(SORT_LABELS) as SortKey[]).map(k => ({
+          ...(Object.keys(SORT_LABELS) as SortKey[]).map((k) => ({
             label: k === sortKey.value ? `${SORT_LABELS[k]} ✓` : SORT_LABELS[k],
             key: `sort:${k}`,
           })),
@@ -292,11 +275,9 @@ const menuOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = []
   if (n === 1) {
     options.push({ label: 'Open', key: 'open' })
-    if (selectedFile.value)
-      options.push({ label: 'Download', key: 'download' })
+    if (selectedFile.value) options.push({ label: 'Download', key: 'download' })
     options.push({ label: 'Details…', key: 'details' })
-  }
-  else {
+  } else {
     const files = selection.fileIds.value.length
     if (files)
       options.push({
@@ -315,9 +296,7 @@ const menuOptions = computed<DropdownOption[]>(() => {
       key: 'delete',
     })
   }
-  return options.length
-    ? options
-    : [{ label: 'Nothing to do', key: 'noop', disabled: true }]
+  return options.length ? options : [{ label: 'Nothing to do', key: 'noop', disabled: true }]
 })
 
 function onMenuSelect(key: string) {
@@ -365,18 +344,12 @@ function downloadSelection() {
   const ids = selection.fileIds.value
   if (!ids.length) return
   if (ids.length > 1) {
-    message.info(
-      `Starting ${ids.length} downloads — your browser may ask to allow them.`,
-    )
+    message.info(`Starting ${ids.length} downloads — your browser may ask to allow them.`)
   }
   // Stagger the window.open calls: fired in a tight loop most browsers treat
   // everything after the first as a blocked popup.
   ids.forEach((id, i) => {
-    setTimeout(
-      () =>
-        window.open(`/api/files/${id}/url?download=1`, '_blank', 'noopener'),
-      i * 250,
-    )
+    setTimeout(() => window.open(`/api/files/${id}/url?download=1`, '_blank', 'noopener'), i * 250)
   })
 }
 
@@ -394,8 +367,7 @@ function startRename() {
       id: selectedFolder.value.id,
       name: selectedFolder.value.name,
     }
-  }
-  else if (selectedFile.value) {
+  } else if (selectedFile.value) {
     renaming.value = {
       kind: 'file',
       id: selectedFile.value.id,
@@ -414,8 +386,7 @@ async function commitRename() {
     })
     renaming.value = null
     await refresh()
-  }
-  catch (e: any) {
+  } catch (e: any) {
     message.error(e?.data?.message ?? 'Rename failed')
   }
 }
@@ -424,10 +395,8 @@ function confirmDelete() {
   const n = selection.count.value
   if (!n) return
 
-  const label
-    = n === 1
-      ? `"${selectedFolder.value?.name ?? selectedFile.value?.name}"`
-      : `${n} items`
+  const label =
+    n === 1 ? `"${selectedFolder.value?.name ?? selectedFile.value?.name}"` : `${n} items`
   const warnsAboutContents = selection.folderIds.value.length > 0
 
   dialog.warning({
@@ -439,23 +408,19 @@ function confirmDelete() {
     negativeText: 'Cancel',
     onPositiveClick: async () => {
       try {
-        const res = await $fetch<{ skipped: Array<{ reason: string }> }>(
-          '/api/items/delete',
-          {
-            method: 'POST',
-            body: {
-              folderIds: selection.folderIds.value,
-              fileIds: selection.fileIds.value,
-            },
+        const res = await $fetch<{ skipped: Array<{ reason: string }> }>('/api/items/delete', {
+          method: 'POST',
+          body: {
+            folderIds: selection.folderIds.value,
+            fileIds: selection.fileIds.value,
           },
-        )
+        })
         if (res.skipped.length) {
           message.warning(`${res.skipped.length} item(s) could not be deleted`)
         }
         selection.clear()
         await refresh()
-      }
-      catch (e: any) {
+      } catch (e: any) {
         message.error(e?.data?.message ?? 'Delete failed')
       }
     },
@@ -472,23 +437,14 @@ function confirmDelete() {
     @drop.prevent="onDrop"
     @contextmenu.prevent="openContextMenu($event)"
   >
-    <div
-      v-if="error"
-      class="center"
-    >
-      <NEmpty
-        :description="
-          (error as any)?.data?.message ?? 'Could not open this folder'
-        "
-      />
+    <div v-if="error" class="center">
+      <NEmpty :description="(error as any)?.data?.message ?? 'Could not open this folder'" />
     </div>
 
     <template v-else>
       <div class="toolbar">
         <NBreadcrumb>
-          <NBreadcrumbItem @click="navigateTo('/drive')">
-            My Drive
-          </NBreadcrumbItem>
+          <NBreadcrumbItem @click="navigateTo('/drive')"> My Drive </NBreadcrumbItem>
           <NBreadcrumbItem
             v-for="crumb in (data?.breadcrumbs ?? []).slice(1)"
             :key="crumb.id"
@@ -501,11 +457,7 @@ function confirmDelete() {
           </NBreadcrumbItem>
         </NBreadcrumb>
 
-        <NSpace
-          size="small"
-          align="center"
-          class="actions"
-        >
+        <NSpace size="small" align="center" class="actions">
           <NButtonGroup size="small">
             <NButton
               :type="view === 'grid' ? 'primary' : 'default'"
@@ -520,34 +472,10 @@ function confirmDelete() {
                 fill="currentColor"
                 aria-hidden="true"
               >
-                <rect
-                  x="1"
-                  y="1"
-                  width="6"
-                  height="6"
-                  rx="1.4"
-                />
-                <rect
-                  x="9"
-                  y="1"
-                  width="6"
-                  height="6"
-                  rx="1.4"
-                />
-                <rect
-                  x="1"
-                  y="9"
-                  width="6"
-                  height="6"
-                  rx="1.4"
-                />
-                <rect
-                  x="9"
-                  y="9"
-                  width="6"
-                  height="6"
-                  rx="1.4"
-                />
+                <rect x="1" y="1" width="6" height="6" rx="1.4" />
+                <rect x="9" y="1" width="6" height="6" rx="1.4" />
+                <rect x="1" y="9" width="6" height="6" rx="1.4" />
+                <rect x="9" y="9" width="6" height="6" rx="1.4" />
               </svg>
             </NButton>
             <NButton
@@ -563,75 +491,26 @@ function confirmDelete() {
                 fill="currentColor"
                 aria-hidden="true"
               >
-                <rect
-                  x="1"
-                  y="2"
-                  width="14"
-                  height="2"
-                  rx="1"
-                />
-                <rect
-                  x="1"
-                  y="7"
-                  width="14"
-                  height="2"
-                  rx="1"
-                />
-                <rect
-                  x="1"
-                  y="12"
-                  width="14"
-                  height="2"
-                  rx="1"
-                />
+                <rect x="1" y="2" width="14" height="2" rx="1" />
+                <rect x="1" y="7" width="14" height="2" rx="1" />
+                <rect x="1" y="12" width="14" height="2" rx="1" />
               </svg>
             </NButton>
           </NButtonGroup>
 
-          <NButton
-            v-if="canWrite"
-            size="small"
-            @click="showNewFolder = true"
-          >
-            New folder
-          </NButton>
-          <NButton
-            v-if="canWrite"
-            size="small"
-            type="primary"
-            @click="pickFiles"
-          >
-            Upload
-          </NButton>
+          <NButton v-if="canWrite" size="small" @click="showNewFolder = true"> New folder </NButton>
+          <NButton v-if="canWrite" size="small" type="primary" @click="pickFiles"> Upload </NButton>
         </NSpace>
       </div>
 
-      <div
-        v-if="pending"
-        class="center"
-      >
+      <div v-if="pending" class="center">
         <NSpin />
       </div>
 
-      <div
-        v-else-if="isEmpty"
-        class="center"
-      >
-        <NEmpty
-          :description="
-            canWrite ? 'Drop files here to upload' : 'This folder is empty'
-          "
-        >
-          <template
-            v-if="canWrite"
-            #extra
-          >
-            <NButton
-              size="small"
-              @click="pickFiles"
-            >
-              Choose files
-            </NButton>
+      <div v-else-if="isEmpty" class="center">
+        <NEmpty :description="canWrite ? 'Drop files here to upload' : 'This folder is empty'">
+          <template v-if="canWrite" #extra>
+            <NButton size="small" @click="pickFiles"> Choose files </NButton>
           </template>
         </NEmpty>
       </div>
@@ -639,16 +518,8 @@ function confirmDelete() {
       <template v-else>
         <!-- Folders other people shared with this account, shown at their
              own root so a non-admin lands somewhere useful. -->
-        <section
-          v-if="data?.isRoot && data?.sharedWithMe?.length"
-          class="section"
-        >
-          <NText
-            depth="3"
-            class="label"
-          >
-            Shared with me
-          </NText>
+        <section v-if="data?.isRoot && data?.sharedWithMe?.length" class="section">
+          <NText depth="3" class="label"> Shared with me </NText>
           <div class="grid">
             <BrowserFolderCard
               v-for="f in data.sharedWithMe"
@@ -664,16 +535,8 @@ function confirmDelete() {
 
         <!-- Grid -->
         <template v-if="view === 'grid'">
-          <section
-            v-if="sortedFolders.length"
-            class="section"
-          >
-            <NText
-              depth="3"
-              class="label"
-            >
-              Folders
-            </NText>
+          <section v-if="sortedFolders.length" class="section">
+            <NText depth="3" class="label"> Folders </NText>
             <div class="grid">
               <BrowserFolderCard
                 v-for="f in sortedFolders"
@@ -687,16 +550,8 @@ function confirmDelete() {
             </div>
           </section>
 
-          <section
-            v-if="sortedFiles.length"
-            class="section"
-          >
-            <NText
-              depth="3"
-              class="label"
-            >
-              Files
-            </NText>
+          <section v-if="sortedFiles.length" class="section">
+            <NText depth="3" class="label"> Files </NText>
             <div class="grid">
               <BrowserFileCard
                 v-for="f in sortedFiles"
@@ -712,10 +567,7 @@ function confirmDelete() {
         </template>
 
         <!-- List -->
-        <div
-          v-else
-          class="list"
-        >
+        <div v-else class="list">
           <div class="list-head">
             <button
               v-for="c in COLUMNS"
@@ -724,11 +576,7 @@ function confirmDelete() {
               class="col-btn"
               :class="[c.cls, { active: sortKey === c.key }]"
               :aria-sort="
-                sortKey === c.key
-                  ? sortDir === 'asc'
-                    ? 'ascending'
-                    : 'descending'
-                  : 'none'
+                sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
               "
               @click="setSort(c.key)"
             >
@@ -738,7 +586,8 @@ function confirmDelete() {
                 class="dir"
                 :class="{ desc: sortDir === 'desc' }"
                 aria-hidden="true"
-              >↑</span>
+                >↑</span
+              >
             </button>
           </div>
 
@@ -766,20 +615,11 @@ function confirmDelete() {
       </template>
     </template>
 
-    <div
-      v-if="dragging"
-      class="dropzone"
-    >
+    <div v-if="dragging" class="dropzone">
       <span>Drop to upload</span>
     </div>
 
-    <input
-      ref="fileInput"
-      type="file"
-      multiple
-      hidden
-      @change="onPicked"
-    >
+    <input ref="fileInput" type="file" multiple hidden @change="onPicked" >
 
     <BrowserNewFolderModal
       v-if="data"
@@ -816,10 +656,7 @@ function confirmDelete() {
       @clickoutside="menu.show = false"
     />
 
-    <BrowserDetailsModal
-      v-model:show="showDetails"
-      :target="detailsTarget"
-    />
+    <BrowserDetailsModal v-model:show="showDetails" :target="detailsTarget" />
 
     <ShareModal
       v-if="shareTarget"

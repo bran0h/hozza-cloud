@@ -11,7 +11,7 @@ const Body = z.object({
 export default defineEventHandler(async (event) => {
   await requireUser(event)
   const folderId = getRouterParam(event, 'id')!
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   if (body.name === undefined && body.parentId === undefined) {
     throw createError({ statusCode: 400, message: 'Nothing to update' })
@@ -22,7 +22,11 @@ export default defineEventHandler(async (event) => {
 
   const db = adminDb(event)
   const { data: folder } = await db
-    .from('folders').select('id, parent_id').eq('id', folderId).is('deleted_at', null).single()
+    .from('folders')
+    .select('id, parent_id')
+    .eq('id', folderId)
+    .is('deleted_at', null)
+    .single()
   if (!folder) throw createError({ statusCode: 404, message: 'Folder not found' })
 
   if (body.parentId !== undefined) {
@@ -47,8 +51,11 @@ export default defineEventHandler(async (event) => {
   if (body.parentId !== undefined) patch.parent_id = body.parentId
 
   const { data, error } = await db
-    .from('folders').update(patch).eq('id', folderId)
-    .select('id, name, parent_id').single()
+    .from('folders')
+    .update(patch)
+    .eq('id', folderId)
+    .select('id, name, parent_id')
+    .single()
 
   if (error) throw mapDbError(error)
   return data

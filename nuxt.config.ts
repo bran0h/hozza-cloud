@@ -1,6 +1,5 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-
   modules: ['@nuxtjs/supabase', '@nuxt/eslint'],
   devtools: { enabled: true },
 
@@ -36,12 +35,9 @@ export default defineNuxtConfig({
 
   eslint: {
     config: {
-      stylistic: {
-        indent: 2,
-        quotes: 'single',
-        semi: false,
-        commaDangle: 'always-multiline',
-      },
+      // Formatting belongs to Prettier. With both enabled, `eslint --fix` and
+      // format-on-save disagree and rewrite each other's output on every save.
+      stylistic: false,
     },
   },
 

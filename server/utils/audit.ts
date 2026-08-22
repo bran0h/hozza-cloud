@@ -17,17 +17,18 @@ export async function audit(
 ) {
   try {
     const user = await currentUser(event)
-    await adminDb(event).from('audit_events').insert({
-      actor_id: user?.id ?? null,
-      actor_email: user?.email ?? null,
-      action,
-      subject_type: subjectType ?? null,
-      subject_id: subjectId ?? null,
-      metadata,
-      ip: getRequestIP(event, { xForwardedFor: true }) ?? null,
-    })
-  }
-  catch (err) {
+    await adminDb(event)
+      .from('audit_events')
+      .insert({
+        actor_id: user?.id ?? null,
+        actor_email: user?.email ?? null,
+        action,
+        subject_type: subjectType ?? null,
+        subject_id: subjectId ?? null,
+        metadata,
+        ip: getRequestIP(event, { xForwardedFor: true }) ?? null,
+      })
+  } catch (err) {
     console.error('[audit] failed to record', action, err)
   }
 }

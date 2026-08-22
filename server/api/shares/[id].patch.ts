@@ -10,14 +10,18 @@ const Body = z.object({
 export default defineEventHandler(async (event) => {
   await requireUser(event)
   const shareId = getRouterParam(event, 'id')!
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   const db = adminDb(event)
   const { data: share } = await db
-    .from('folder_shares').select('id, folder_id, audience').eq('id', shareId).is('revoked_at', null).maybeSingle()
+    .from('folder_shares')
+    .select('id, folder_id, audience')
+    .eq('id', shareId)
+    .is('revoked_at', null)
+    .maybeSingle()
   if (!share) throw createError({ statusCode: 404, message: 'Share not found' })
 
-  if (await folderPermission(event, share.folder_id) !== 'owner') {
+  if ((await folderPermission(event, share.folder_id)) !== 'owner') {
     throw createError({ statusCode: 404, message: 'Share not found' })
   }
 
@@ -33,11 +37,15 @@ export default defineEventHandler(async (event) => {
     patch.password_hash = body.password === null ? null : await hashPassword(body.password)
   }
 
-  if (!Object.keys(patch).length) throw createError({ statusCode: 400, message: 'Nothing to update' })
+  if (!Object.keys(patch).length)
+    throw createError({ statusCode: 400, message: 'Nothing to update' })
 
   const { data, error } = await db
-    .from('folder_shares').update(patch).eq('id', shareId)
-    .select('id, permission, expires_at').single()
+    .from('folder_shares')
+    .update(patch)
+    .eq('id', shareId)
+    .select('id, permission, expires_at')
+    .single()
   if (error) throw mapDbError(error)
 
   await audit(event, 'share.update', 'share', shareId, {

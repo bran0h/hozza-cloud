@@ -1,24 +1,32 @@
 import { type Kysely, sql } from 'kysely'
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await db.schema.createTable('folder_shares')
-    .addColumn('id', 'uuid', c => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
-    .addColumn('folder_id', 'uuid', c => c.notNull().references('folders.id').onDelete('cascade'))
-    .addColumn('created_by', 'uuid', c => c.notNull().references('profiles.id').onDelete('cascade'))
-    .addColumn('audience', sql`share_audience`, c => c.notNull())
+  await db.schema
+    .createTable('folder_shares')
+    .addColumn('id', 'uuid', (c) => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
+    .addColumn('folder_id', 'uuid', (c) => c.notNull().references('folders.id').onDelete('cascade'))
+    .addColumn('created_by', 'uuid', (c) =>
+      c.notNull().references('profiles.id').onDelete('cascade'),
+    )
+    .addColumn('audience', sql`share_audience`, (c) => c.notNull())
     .addColumn('email', sql`citext`)
-    .addColumn('token', 'text', c => c.unique())
+    .addColumn('token', 'text', (c) => c.unique())
     .addColumn('password_hash', 'text')
-    .addColumn('permission', sql`share_permission`, c => c.notNull().defaultTo(sql`'read'::share_permission`))
+    .addColumn('permission', sql`share_permission`, (c) =>
+      c.notNull().defaultTo(sql`'read'::share_permission`),
+    )
     .addColumn('expires_at', 'timestamptz')
     .addColumn('revoked_at', 'timestamptz')
     .addColumn('last_accessed_at', 'timestamptz')
-    .addColumn('created_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
-    .addCheckConstraint('folder_shares_audience_shape', sql`
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
+    .addCheckConstraint(
+      'folder_shares_audience_shape',
+      sql`
       (audience = 'email'  and email is not null and token is null)
       or
       (audience = 'public' and token is not null and email is null)
-    `)
+    `,
+    )
     .execute()
 
   await sql`

@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { createServerClient } from '@supabase/ssr'
-import { S3Client, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3'
 
 const env = Object.fromEntries(readFileSync('.env', 'utf8').split('\n')
   .filter(l => l.includes('=') && !l.trim().startsWith('#'))
@@ -24,6 +24,9 @@ const env = Object.fromEntries(readFileSync('.env', 'utf8').split('\n')
 const BASE = process.env.APP_URL || 'http://localhost:3216'
 const EMAIL = 'integration-probe@hozza-cloud.test'
 const PASSWORD = 'Pr0be-' + Math.random().toString(36).slice(2) + '!Aa'
+
+console.log(`\n  \x1b[33mRunning against ${env.SUPABASE_URL} and R2 bucket "${env.NUXT_R2_BUCKET}".\x1b[0m`)
+console.log('  \x1b[2mOnly objects this run creates are removed afterwards.\x1b[0m\n')
 
 const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } })
 
@@ -67,6 +70,23 @@ if (sErr) {
 const cookie = [...jar].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ')
 check('session cookie minted', jar.size > 0, `${jar.size} cookie(s)`)
 
+/**
+ * Every R2 key this run creates. Cleanup deletes ONLY these.
+ *
+ * An earlier version listed the bucket and deleted everything under `files/`.
+ * That prefix is not "this test's objects", it is *every file every user has
+ * ever uploaded* — running the suite wiped real data. Never derive the delete
+ * set from a listing; derive it from what you actually created.
+ */
+const createdKeys = new Set()
+
+function trackFile(fileId) {
+  if (!fileId) return fileId
+  createdKeys.add(`files/${fileId}/original`)
+  createdKeys.add(`files/${fileId}/thumb.webp`)
+  return fileId
+}
+
 const api = async (path, opts = {}) => {
   const r = await fetch(BASE + path, { redirect: 'manual', ...opts,
     headers: { cookie, 'content-type': 'application/json', ...(opts.headers || {}) } })
@@ -96,6 +116,7 @@ const png = Buffer.from(
   + 'IyOaAAAY7QMFdSpLQwAAAABJRU5ErkJggg==', 'base64')
 r = await api(`/api/folders/${photosId}/uploads`, { method: 'POST',
   body: JSON.stringify({ name: 'probe.png', sizeBytes: png.length, mimeType: 'image/png' }) })
+trackFile(r.body?.fileId)
 check('POST uploads returns a presigned ticket', r.status === 200 && !!r.body?.uploadUrl,
   `HTTP ${r.status} ${r.body?.message ?? ''}`)
 const { fileId, uploadUrl, headers: putHeaders } = r.body ?? {}
@@ -107,6 +128,7 @@ if (uploadUrl) {
   // completing before the object exists must fail — the size/HEAD verification
   const bogus = await api(`/api/folders/${photosId}/uploads`, { method: 'POST',
     body: JSON.stringify({ name: 'ghost.png', sizeBytes: 999, mimeType: 'image/png' }) })
+  trackFile(bogus.body?.fileId)
   const gr = await api(`/api/files/${bogus.body.fileId}/complete`, { method: 'POST', body: '{}' })
   check('complete without an uploaded object is refused', gr.status === 409,
     `HTTP ${gr.status} — ${gr.body?.message ?? ''}`)
@@ -170,6 +192,7 @@ const deep = await api(`/api/folders/${nestedId}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'deep.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
+trackFile(deep.body.fileId)
 await fetch(deep.body.uploadUrl, { method: 'PUT', body: png, headers: deep.body.headers })
 await api(`/api/files/${deep.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
@@ -185,6 +208,7 @@ const direct = await api(`/api/folders/${photosId}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'direct.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
+trackFile(direct.body.fileId)
 await fetch(direct.body.uploadUrl, { method: 'PUT', body: png, headers: direct.body.headers })
 await api(`/api/files/${direct.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
@@ -230,6 +254,7 @@ for (const n of ['b 9.txt', 'b 10.txt', 'A first.txt']) {
     method: 'POST',
     body: JSON.stringify({ name: n, sizeBytes: png.length, mimeType: 'image/png' }),
   })
+  trackFile(t.body?.fileId)
   if (t.body?.uploadUrl) {
     await fetch(t.body.uploadUrl, { method: 'PUT', body: png, headers: t.body.headers })
     await api(`/api/files/${t.body.fileId}/complete`, { method: 'POST', body: '{}' })
@@ -257,9 +282,15 @@ const listHtml = await listPage.text()
 check('list view renders a list header and no cards',
   hasListHead(listHtml) && !hasCards(listHtml),
   `cards=${hasCards(listHtml)} listHead=${hasListHead(listHtml)}`)
-for (const col of ['Type', 'Size', 'Created', 'Modified']) {
-  check(`list header has ${col} column`, new RegExp(`>${col}<`).test(listHtml))
+for (const col of ['Name', 'Type', 'Size', 'Created', 'Modified']) {
+  // The header cells are <button>s now, so the label is surrounded by
+  // whitespace and an arrow span rather than sitting flush against the tags.
+  check(`list header has a sortable ${col} column`,
+    new RegExp(`<button[^>]*col-btn[^>]*>\\s*${col}\\b`).test(listHtml))
 }
+check('active sort column is marked for assistive tech',
+  /aria-sort="(ascending|descending)"/.test(listHtml),
+  (listHtml.match(/aria-sort="[a-z]+"/) || ['none'])[0])
 check('list shows a human file type, not a raw mime',
   /PNG image/.test(listHtml), (listHtml.match(/PNG [a-z]+/) || ['not found'])[0])
 
@@ -280,6 +311,78 @@ const dFirst = dOrder.filter((v, i) => dOrder.indexOf(v) === i)
 check('descending reverses the order', dFirst.indexOf('b 10.txt') < dFirst.indexOf('A first.txt'),
   dFirst.join(' < '))
 
+// ── batch delete ────────────────────────────────────────────────────────────
+const bulkFolder = (await api('/api/folders', {
+  method: 'POST',
+  body: JSON.stringify({ parentId: rootId, name: 'Bulk' }),
+})).body
+
+const bulkChild = (await api('/api/folders', {
+  method: 'POST',
+  body: JSON.stringify({ parentId: bulkFolder.id, name: 'Child' }),
+})).body
+
+const bulkFileIds = []
+for (const n of ['one.png', 'two.png']) {
+  const t = await api(`/api/folders/${bulkFolder.id}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: n, sizeBytes: png.length, mimeType: 'image/png' }),
+  })
+  trackFile(t.body.fileId)
+  await fetch(t.body.uploadUrl, { method: 'PUT', body: png, headers: t.body.headers })
+  await api(`/api/files/${t.body.fileId}/complete`, { method: 'POST', body: '{}' })
+  bulkFileIds.push(t.body.fileId)
+}
+
+r = await api('/api/items/delete', { method: 'POST', body: JSON.stringify({}) })
+check('batch delete rejects an empty request', r.status === 400, `HTTP ${r.status}`)
+
+// Deleting the root must be refused even when batched with valid ids.
+r = await api('/api/items/delete', {
+  method: 'POST',
+  body: JSON.stringify({ folderIds: [rootId, bulkChild.id], fileIds: [bulkFileIds[0]] }),
+})
+check('batch delete refuses the root folder but proceeds with the rest',
+  r.status === 200 && r.body?.deletedFolders === 1 && r.body?.deletedFiles === 1
+  && r.body?.skipped?.length === 1,
+  `folders=${r.body?.deletedFolders} files=${r.body?.deletedFiles} skipped=${JSON.stringify(r.body?.skipped)}`)
+
+r = await api(`/api/folders/${rootId}`)
+check('root survived the batch that tried to delete it',
+  r.status === 200 && r.body?.folder?.id === rootId, `HTTP ${r.status}`)
+
+r = await api(`/api/folders/${bulkFolder.id}`)
+check('batch removed the selected file and subfolder',
+  r.body?.files?.length === 1 && r.body?.folders?.length === 0,
+  `${r.body?.files?.length} file(s), ${r.body?.folders?.length} folder(s)`)
+
+// Deleting a folder must take its contents with it.
+const cascadeParent = (await api('/api/folders', {
+  method: 'POST',
+  body: JSON.stringify({ parentId: rootId, name: 'Cascade' }),
+})).body
+const cascadeChild = (await api('/api/folders', {
+  method: 'POST',
+  body: JSON.stringify({ parentId: cascadeParent.id, name: 'Inner' }),
+})).body
+const ct = await api(`/api/folders/${cascadeChild.id}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ name: 'buried.png', sizeBytes: png.length, mimeType: 'image/png' }),
+})
+trackFile(ct.body.fileId)
+await fetch(ct.body.uploadUrl, { method: 'PUT', body: png, headers: ct.body.headers })
+await api(`/api/files/${ct.body.fileId}/complete`, { method: 'POST', body: '{}' })
+
+r = await api('/api/items/delete', {
+  method: 'POST',
+  body: JSON.stringify({ folderIds: [cascadeParent.id] }),
+})
+check('deleting a folder takes its whole subtree', r.body?.deletedDescendants === 1,
+  `descendants=${r.body?.deletedDescendants}`)
+
+r = await api(`/api/folders/${cascadeChild.id}`)
+check('a descendant of a deleted folder is gone', r.status === 404, `HTTP ${r.status}`)
+
 // ── cleanup ─────────────────────────────────────────────────────────────────
 // Deleting the auth user cascades to their profile, folders and file rows.
 // R2 objects are NOT cascaded — soft delete deliberately leaves them for the
@@ -290,12 +393,23 @@ const s3 = new S3Client({ region: 'auto',
   endpoint: `https://${env.NUXT_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   credentials: { accessKeyId: env.NUXT_R2_ACCESS_KEY_ID,
     secretAccessKey: env.NUXT_R2_SECRET_ACCESS_KEY } })
-const listed = await s3.send(new ListObjectsV2Command({ Bucket: env.NUXT_R2_BUCKET }))
-const mine = (listed.Contents ?? []).filter(o => o.Key?.startsWith('files/'))
-if (mine.length) {
-  await s3.send(new DeleteObjectsCommand({ Bucket: env.NUXT_R2_BUCKET,
-    Delete: { Objects: mine.map(o => ({ Key: o.Key })) } }))
-  console.log(`  \x1b[2mcleaned ${mine.length} R2 object(s)\x1b[0m`)
+
+// Delete by exact key, one at a time, and only keys this run created.
+// No listing, no prefix matching, no bulk delete — a mistake in any of those
+// destroys other people's data rather than failing loudly.
+let removed = 0
+for (const Key of createdKeys) {
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket: env.NUXT_R2_BUCKET, Key }))
+    removed++
+  }
+  catch (err) {
+    if (err?.$metadata?.httpStatusCode !== 404) {
+      console.warn(`  could not remove ${Key}: ${err.message}`)
+    }
+  }
 }
+console.log(`  \x1b[2mremoved ${removed} object(s) this run created\x1b[0m`)
+
 console.log(`\n  ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

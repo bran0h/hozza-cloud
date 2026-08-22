@@ -1,11 +1,15 @@
-export type SortKey = 'name' | 'size' | 'modified'
+import { formatFileType } from '~/utils/format'
+
+export type SortKey = 'name' | 'type' | 'size' | 'created' | 'modified'
 export type SortDir = 'asc' | 'desc'
 export type ViewMode = 'grid' | 'list'
 
 export const SORT_LABELS: Record<SortKey, string> = {
   name: 'Name',
+  type: 'Type',
   size: 'Size',
-  modified: 'Last modified',
+  created: 'Created',
+  modified: 'Modified',
 }
 
 /**
@@ -24,12 +28,27 @@ export function useDrivePrefs() {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   }
 
-  return { sortKey, sortDir, view, toggleDir }
+  /**
+   * Clicking the active column flips direction; clicking a different one
+   * switches to it and starts ascending — re-using the previous column's
+   * direction makes the first click feel arbitrary.
+   */
+  function setSort(key: SortKey) {
+    if (sortKey.value === key) toggleDir()
+    else {
+      sortKey.value = key
+      sortDir.value = 'asc'
+    }
+  }
+
+  return { sortKey, sortDir, view, toggleDir, setSort }
 }
 
 interface Sortable {
   name: string
   size_bytes?: string | number
+  mime_type?: string
+  extension?: string | null
   updated_at?: string
   created_at?: string
 }
@@ -48,6 +67,17 @@ export function sortItems<T extends Sortable>(items: T[], key: SortKey, dir: Sor
 }
 
 function compare<T extends Sortable>(a: T, b: T, key: SortKey): number {
+  if (key === 'type') {
+    // Sort by the label the user can actually see, not the raw mime string —
+    // otherwise "PNG image" and "JPEG image" land nowhere near each other.
+    return collator.compare(
+      formatFileType(a.mime_type ?? '', a.extension ?? null),
+      formatFileType(b.mime_type ?? '', b.extension ?? null),
+    )
+  }
+  if (key === 'created') {
+    return Date.parse(a.created_at ?? '') - Date.parse(b.created_at ?? '')
+  }
   if (key === 'size') {
     // Folders carry no size; fall back to name so they stay in a stable,
     // predictable order rather than shuffling arbitrarily.

@@ -1,4 +1,5 @@
 import { createDb } from './connection'
+import { doctor } from './doctor'
 import { fresh, make, rollback, run, seed, status } from './migrator'
 
 function flag(name: string): string | undefined {
@@ -24,6 +25,7 @@ hozza-cloud database CLI
   pnpm db:status                      show applied / pending
   pnpm db:fresh --force               drop schema public and re-migrate (dev only)
   pnpm db:seed                        run idempotent seeders
+  pnpm db:doctor [--fix]              find file rows whose R2 object is missing
 `
 
 async function main() {
@@ -57,6 +59,9 @@ async function main() {
         break
       case 'db:seed':
         await seed(db)
+        break
+      case 'db:doctor':
+        await doctor(db, flag('fix') === 'true')
         break
       default:
         console.error(`Unknown command: ${command}`)

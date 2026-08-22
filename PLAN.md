@@ -713,6 +713,29 @@ a plausible-looking empty result and nothing indicates a problem. Use
 `userDb(event)` (`serverSupabaseClient`) for those; keep `adminDb` for writes the
 client is deliberately not trusted with.
 
+**Child handlers must stop right-click propagation.** `@contextmenu.prevent`
+suppresses the browser menu but still bubbles. With a page-level handler that
+opens a background menu, a right-click on a card ran the card handler, then the
+page handler with no id — clearing the selection and replacing the item menu
+with "Upload files / New folder". Cards use `.prevent.stop`, and the page
+handler additionally ignores events originating inside `[data-browser-item]`.
+
+Three bugs of this shape (SSR `$fetch` cookies, an undefined `user` ref, this
+one) were invisible to `test/integration.mjs`, which only drives `/api/*` and
+SSR HTML. Client-side behaviour needs `test/unit/` (Vitest, Nuxt environment).
+
+**Never derive a delete set from a listing.** The integration suite's cleanup
+originally listed the bucket, filtered to the `files/` prefix and bulk-deleted
+the result. That prefix is not "this test's objects" — it is every file every
+user has ever uploaded, and running the suite destroyed real data. Cleanup must
+delete *exactly* the keys it recorded creating, one `DeleteObjectCommand` at a
+time. `DeleteObjectsCommand` and `ListObjectsV2Command` should not appear in
+test or maintenance code at all; a bug in prefix matching there fails silently
+and catastrophically instead of loudly.
+
+`pnpm db:doctor` reports rows whose R2 object has gone missing, and is
+read-only unless given `--fix`.
+
 **Anonymous public shares are deliberately *not* handled by RLS.** RLS has no
 access to the share token in the URL, and threading it in via `set_config` or
 custom JWT claims is fragile. Instead `/s/{token}` is served by Nitro using the

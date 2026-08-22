@@ -4,7 +4,8 @@ import {
   NBreadcrumb, NBreadcrumbItem, NButton, NButtonGroup, NDropdown, NEmpty,
   NInput, NModal, NSpace, NSpin, NText, NTooltip, useDialog, useMessage,
 } from 'naive-ui'
-import { SORT_LABELS, sortItems } from '~/composables/useDrivePrefs'
+import { SORT_LABELS, type SortKey, sortItems } from '~/composables/useDrivePrefs'
+import type { SelectableItem } from '~/composables/useSelection'
 import type { FileRow, FolderRow } from '~~/shared/types'
 
 const route = useRoute()
@@ -12,7 +13,7 @@ const user = useSupabaseUser()
 const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
-const { sortKey, sortDir, view, toggleDir } = useDrivePrefs()
+const { sortKey, sortDir, view, toggleDir, setSort } = useDrivePrefs()
 const { enqueue, items: uploads } = useUploader()
 
 // No id in the URL means the caller's own root; the server resolves it so the
@@ -29,20 +30,6 @@ useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
 const canWrite = computed(() => data.value?.permission === 'owner' || data.value?.permission === 'upload')
 const isOwner = computed(() => data.value?.permission === 'owner')
-
-/**
- * A read-only share member can select an item but must not be offered rename or
- * delete. The API refuses them either way; showing the buttons just invites a
- * pointless error. Owners may act on anything here, upload members only on what
- * they uploaded themselves.
- */
-const selectedIsMine = computed(() => {
-  if (!selected.value || !data.value) return false
-  if (isOwner.value) return true
-  const file = data.value.files.find((f: any) => f.id === selected.value)
-  return file ? file.owner_id === user.value?.id : false
-})
-const canModifySelection = computed(() => canWrite.value && selectedIsMine.value)
 const isEmpty = computed(() => !data.value?.folders.length && !data.value?.files.length)
 
 // Folders always precede files, and each group is sorted independently — the
@@ -53,19 +40,69 @@ const sortedFolders = computed(() =>
 const sortedFiles = computed(() =>
   sortItems<FileRow>((data.value?.files ?? []) as FileRow[], sortKey.value, sortDir.value))
 
+// ── selection ───────────────────────────────────────────────────────────────
+// Displayed order, so Shift-click extends across what the user actually sees.
+const displayOrder = computed<SelectableItem[]>(() => [
+  ...sortedFolders.value.map(f => ({ id: f.id, kind: 'folder' as const })),
+  ...sortedFiles.value.map(f => ({ id: f.id, kind: 'file' as const })),
+])
+const selection = useSelection(displayOrder)
+
+// A stale id from the previous folder would otherwise keep the toolbar showing
+// actions for something no longer on screen.
+watch(displayOrder, () => selection.prune())
+watch(folderKey, () => selection.clear())
+
+function onKeydown(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null
+  if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) return
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+    e.preventDefault()
+    selection.selectAll()
+  }
+  else if (e.key === 'Escape') {
+    selection.clear()
+  }
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+/**
+ * A read-only member may select things but must not be offered rename or
+ * delete; an upload member only for what they uploaded. The API refuses either
+ * way — showing the buttons just invites a pointless error.
+ */
+const canModifySelection = computed(() => {
+  if (!canWrite.value || selection.isEmpty.value || !data.value) return false
+  if (isOwner.value) return true
+  return selection.fileIds.value.length === selection.count.value
+    && selection.fileIds.value.every((id) => {
+      const f = data.value!.files.find((x: any) => x.id === id)
+      return f?.owner_id === user.value?.id
+    })
+})
+
+const selectedFolder = computed(() =>
+  data.value?.folders.find((f: any) => f.id === selection.only.value) ?? null)
+const selectedFile = computed(() =>
+  data.value?.files.find((f: any) => f.id === selection.only.value) ?? null)
+
 const sortOptions = computed<DropdownOption[]>(() =>
-  (Object.keys(SORT_LABELS) as Array<keyof typeof SORT_LABELS>).map(key => ({
+  (Object.keys(SORT_LABELS) as SortKey[]).map(key => ({
     label: SORT_LABELS[key],
     key,
     icon: key === sortKey.value ? () => h('span', { style: 'font-size:12px' }, '✓') : undefined,
   })),
 )
 
-// ── selection ───────────────────────────────────────────────────────────────
-const selected = ref<string | null>(null)
-function select(id: string) {
-  selected.value = selected.value === id ? null : id
-}
+/** Columns in the list header, in render order. */
+const COLUMNS: Array<{ key: SortKey, cls: string }> = [
+  { key: 'name', cls: 'col-name' },
+  { key: 'type', cls: 'col-type' },
+  { key: 'size', cls: 'col-size' },
+  { key: 'created', cls: 'col-date' },
+  { key: 'modified', cls: 'col-date last' },
+]
 
 // ── navigation ──────────────────────────────────────────────────────────────
 function openFolder(id: string) {
@@ -149,27 +186,31 @@ async function createFolder() {
 const menu = reactive({ show: false, x: 0, y: 0 })
 
 function openContextMenu(e: MouseEvent, id?: string) {
-  // Right-clicking an item also selects it, so the menu and the toolbar always
-  // agree about what is being acted on.
-  if (id) selected.value = id
-  else selected.value = null
+  if (id) {
+    // Keeps an existing multi-selection when the target is part of it.
+    selection.handleContextMenu(id)
+  }
+  else {
+    // Cards stop propagation, but guard here too: a bubbled event would clear
+    // the selection and swap the item menu for the background one.
+    if ((e.target as HTMLElement | null)?.closest('[data-browser-item]')) return
+    selection.clear()
+  }
 
   menu.show = false
   menu.x = e.clientX
   menu.y = e.clientY
-  // Re-show on the next tick, otherwise naive-ui keeps the previous position
-  // when the menu is already open and you right-click something else.
+  // Re-show next tick, otherwise naive-ui keeps the previous position when the
+  // menu is already open and you right-click something else.
   nextTick(() => {
     menu.show = true
   })
 }
 
 const menuOptions = computed<DropdownOption[]>(() => {
-  const folder = data.value?.folders.find((f: any) => f.id === selected.value)
-  const file = data.value?.files.find((f: any) => f.id === selected.value)
+  const n = selection.count.value
 
-  if (!folder && !file) {
-    // Background click: offer the things that act on this folder.
+  if (!n) {
     return canWrite.value
       ? [
           { label: 'Upload files', key: 'upload' },
@@ -178,31 +219,32 @@ const menuOptions = computed<DropdownOption[]>(() => {
       : [{ label: 'Nothing to do here', key: 'noop', disabled: true }]
   }
 
-  const options: DropdownOption[] = [{ label: 'Open', key: 'open' }]
-  if (file) {
-    options.push({ label: 'Download', key: 'download' })
+  const options: DropdownOption[] = []
+  if (n === 1) {
+    options.push({ label: 'Open', key: 'open' })
+    if (selectedFile.value) options.push({ label: 'Download', key: 'download' })
+  }
+  else {
+    const files = selection.fileIds.value.length
+    if (files) options.push({ label: `Download ${files} file${files === 1 ? '' : 's'}`, key: 'download' })
   }
   if (canModifySelection.value) {
-    options.push(
-      { type: 'divider', key: 'd1' },
-      { label: 'Rename', key: 'rename' },
-      { label: 'Move to trash', key: 'delete' },
-    )
+    if (options.length) options.push({ type: 'divider', key: 'd1' })
+    if (n === 1) options.push({ label: 'Rename', key: 'rename' })
+    options.push({ label: n === 1 ? 'Move to trash' : `Move ${n} items to trash`, key: 'delete' })
   }
-  return options
+  return options.length ? options : [{ label: 'Nothing to do', key: 'noop', disabled: true }]
 })
 
 function onMenuSelect(key: string) {
   menu.show = false
   switch (key) {
-    case 'open': {
-      const folder = data.value?.folders.find((f: any) => f.id === selected.value)
-      if (folder) openFolder(folder.id)
-      else if (selected.value) openFile(selected.value)
+    case 'open':
+      if (selectedFolder.value) openFolder(selectedFolder.value.id)
+      else if (selection.only.value) openFile(selection.only.value)
       break
-    }
     case 'download':
-      if (selected.value) window.open(`/api/files/${selected.value}/url?download=1`, '_blank', 'noopener')
+      downloadSelection()
       break
     case 'rename':
       startRename()
@@ -219,15 +261,30 @@ function onMenuSelect(key: string) {
   }
 }
 
+// ── bulk actions ────────────────────────────────────────────────────────────
+function downloadSelection() {
+  const ids = selection.fileIds.value
+  if (!ids.length) return
+  if (ids.length > 1) {
+    message.info(`Starting ${ids.length} downloads — your browser may ask to allow them.`)
+  }
+  // Stagger the window.open calls: fired in a tight loop most browsers treat
+  // everything after the first as a blocked popup.
+  ids.forEach((id, i) => {
+    setTimeout(() => window.open(`/api/files/${id}/url?download=1`, '_blank', 'noopener'), i * 250)
+  })
+}
+
 // ── rename / delete ─────────────────────────────────────────────────────────
 const renaming = ref<{ kind: 'file' | 'folder', id: string, name: string } | null>(null)
 
 function startRename() {
-  if (!selected.value || !data.value) return
-  const folder = data.value.folders.find((f: any) => f.id === selected.value)
-  if (folder) return void (renaming.value = { kind: 'folder', id: folder.id, name: folder.name })
-  const file = data.value.files.find((f: any) => f.id === selected.value)
-  if (file) renaming.value = { kind: 'file', id: file.id, name: file.name }
+  if (selectedFolder.value) {
+    renaming.value = { kind: 'folder', id: selectedFolder.value.id, name: selectedFolder.value.name }
+  }
+  else if (selectedFile.value) {
+    renaming.value = { kind: 'file', id: selectedFile.value.id, name: selectedFile.value.name }
+  }
 }
 
 async function commitRename() {
@@ -235,7 +292,8 @@ async function commitRename() {
   const { kind, id, name } = renaming.value
   try {
     await $fetch(`/api/${kind === 'file' ? 'files' : 'folders'}/${id}`, {
-      method: 'PATCH', body: { name: name.trim() },
+      method: 'PATCH',
+      body: { name: name.trim() },
     })
     renaming.value = null
     await refresh()
@@ -246,23 +304,31 @@ async function commitRename() {
 }
 
 function confirmDelete() {
-  if (!selected.value || !data.value) return
-  const folder = data.value.folders.find((f: any) => f.id === selected.value)
-  const file = data.value.files.find((f: any) => f.id === selected.value)
-  const target = folder ?? file
-  if (!target) return
+  const n = selection.count.value
+  if (!n) return
+
+  const label = n === 1
+    ? `"${selectedFolder.value?.name ?? selectedFile.value?.name}"`
+    : `${n} items`
+  const warnsAboutContents = selection.folderIds.value.length > 0
 
   dialog.warning({
-    title: `Move to trash?`,
-    content: folder
-      ? `"${target.name}" and everything inside it will be moved to the trash.`
-      : `"${target.name}" will be moved to the trash.`,
+    title: 'Move to trash?',
+    content: warnsAboutContents
+      ? `${label} will be moved to the trash, along with everything inside any selected folders.`
+      : `${label} will be moved to the trash.`,
     positiveText: 'Move to trash',
     negativeText: 'Cancel',
     onPositiveClick: async () => {
       try {
-        await $fetch(`/api/${folder ? 'folders' : 'files'}/${target.id}`, { method: 'DELETE' })
-        selected.value = null
+        const res = await $fetch<{ skipped: Array<{ reason: string }> }>('/api/items/delete', {
+          method: 'POST',
+          body: { folderIds: selection.folderIds.value, fileIds: selection.fileIds.value },
+        })
+        if (res.skipped.length) {
+          message.warning(`${res.skipped.length} item(s) could not be deleted`)
+        }
+        selection.clear()
         await refresh()
       }
       catch (e: any) {
@@ -424,13 +490,30 @@ function confirmDelete() {
             </NButton>
           </NButtonGroup>
 
-          <template v-if="selected && canModifySelection">
+          <template v-if="selection.count.value">
+            <NText
+              depth="3"
+              class="selcount"
+            >
+              {{ selection.count.value }} selected
+            </NText>
+            <NButton
+              v-if="selection.fileIds.value.length"
+              size="small"
+              @click="downloadSelection"
+            >
+              Download
+            </NButton>
+          </template>
+          <template v-if="selection.count.value === 1 && canModifySelection">
             <NButton
               size="small"
               @click="startRename"
             >
               Rename
             </NButton>
+          </template>
+          <template v-if="selection.count.value && canModifySelection">
             <NButton
               size="small"
               type="error"
@@ -502,8 +585,8 @@ function confirmDelete() {
                 v-for="f in sortedFolders"
                 :key="f.id"
                 :folder="f"
-                :selected="selected === f.id"
-                @select="select(f.id)"
+                :selected="selection.has(f.id)"
+                @select="selection.handleClick(f.id, $event)"
                 @open="openFolder(f.id)"
                 @contextmenu="openContextMenu($event, f.id)"
               />
@@ -525,8 +608,8 @@ function confirmDelete() {
                 v-for="f in sortedFiles"
                 :key="f.id"
                 :file="f"
-                :selected="selected === f.id"
-                @select="select(f.id)"
+                :selected="selection.has(f.id)"
+                @select="selection.handleClick(f.id, $event)"
                 @open="openFile(f.id)"
                 @contextmenu="openContextMenu($event, f.id)"
               />
@@ -540,11 +623,23 @@ function confirmDelete() {
           class="list"
         >
           <div class="list-head">
-            <span>Name</span>
-            <span class="col-type">Type</span>
-            <span class="col-size">Size</span>
-            <span class="col-date">Created</span>
-            <span class="col-date last">Modified</span>
+            <button
+              v-for="c in COLUMNS"
+              :key="c.key"
+              type="button"
+              class="col-btn"
+              :class="[c.cls, { active: sortKey === c.key }]"
+              :aria-sort="sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'"
+              @click="setSort(c.key)"
+            >
+              {{ SORT_LABELS[c.key] }}
+              <span
+                v-if="sortKey === c.key"
+                class="dir"
+                :class="{ desc: sortDir === 'desc' }"
+                aria-hidden="true"
+              >↑</span>
+            </button>
           </div>
 
           <BrowserItemRow
@@ -552,8 +647,8 @@ function confirmDelete() {
             :key="f.id"
             :item="f"
             kind="folder"
-            :selected="selected === f.id"
-            @select="select(f.id)"
+            :selected="selection.has(f.id)"
+            @select="selection.handleClick(f.id, $event)"
             @open="openFolder(f.id)"
             @contextmenu="openContextMenu($event, f.id)"
           />
@@ -562,8 +657,8 @@ function confirmDelete() {
             :key="f.id"
             :item="f"
             kind="file"
-            :selected="selected === f.id"
-            @select="select(f.id)"
+            :selected="selection.has(f.id)"
+            @select="selection.handleClick(f.id, $event)"
             @open="openFile(f.id)"
             @contextmenu="openContextMenu($event, f.id)"
           />
@@ -676,7 +771,28 @@ function confirmDelete() {
   border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, .18));
   margin-bottom: 6px;
 }
-.col-size { text-align: right; }
+.col-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.col-btn:hover { background: rgba(128, 128, 128, .14); }
+.col-btn:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.col-btn.active { opacity: 1; font-weight: 600; }
+.col-size { justify-content: flex-end; text-align: right; }
+.selcount { font-size: 12px; white-space: nowrap; }
 @media (max-width: 1100px) {
   .list-head { grid-template-columns: minmax(0, 1fr) 130px 90px 160px; }
   .col-date.last { display: none; }

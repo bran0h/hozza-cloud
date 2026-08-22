@@ -59,6 +59,10 @@ const {
 } = await admin.auth.admin.listUsers()
 for (const u of users) if (u.email === EMAIL) await admin.auth.admin.deleteUser(u.id)
 
+// The probe drives the owner-side flows, which require a drive of its own —
+// and only admins have one. Seeded before signup so the trigger picks it up.
+await admin.from('admin_emails').upsert({ email: EMAIL }, { onConflict: 'email' })
+
 const { data: created, error: cErr } = await admin.auth.admin.createUser({
   email: EMAIL,
   password: PASSWORD,
@@ -70,6 +74,14 @@ if (cErr) {
   process.exit(1)
 }
 check('test user created (auth trigger should make profile + root folder)', !!created.user)
+{
+  const { data: prof } = await admin
+    .from('profiles')
+    .select('role')
+    .eq('id', created.user.id)
+    .single()
+  check('the probe is an admin, so it has a drive of its own', prof?.role === 'admin', prof?.role)
+}
 
 // Let @supabase/ssr serialise the session exactly as the app expects
 const jar = new Map()
@@ -343,6 +355,48 @@ for (const [label, cookieHeader] of [
     `with ${label} present, the form is withheld while the session restores`,
     /Restoring your session/.test(html) && !/Continue with Google/.test(html),
     'restoring state shown',
+  )
+}
+
+// ── touch reachability ──────────────────────────────────────────────────────
+// There is no right-click on a phone, so every action behind the context menu
+// needs a real control as well.
+const touchHtml = await (
+  await fetch(`${BASE}/drive/${photosId}`, { headers: { cookie: `${cookie}; drive-view=list` } })
+).text()
+check(
+  'list rows expose an overflow button',
+  (touchHtml.match(/aria-label="More actions"/g) || []).length > 0,
+  `${(touchHtml.match(/aria-label="More actions"/g) || []).length} button(s)`,
+)
+check(
+  'the toolbar exposes the folder-level menu too',
+  /aria-label="Folder actions"/.test(touchHtml),
+  'folder actions button present',
+)
+
+const gridTouch = await (
+  await fetch(`${BASE}/drive/${photosId}`, { headers: { cookie: `${cookie}; drive-view=grid` } })
+).text()
+check(
+  'grid cards expose an overflow button',
+  (gridTouch.match(/aria-label="More actions"/g) || []).length > 0,
+  `${(gridTouch.match(/aria-label="More actions"/g) || []).length} button(s)`,
+)
+
+// The list keeps every column and scrolls sideways instead of dropping them —
+// hiding "Uploaded by" and the dates on a phone removed the reason to be in
+// list view at all.
+check(
+  'the list table scrolls horizontally rather than hiding columns',
+  /list-scroll/.test(touchHtml),
+  'scroll container present',
+)
+for (const col of ['Uploaded by', 'Created', 'Modified']) {
+  check(
+    `the ${col} column survives on a narrow screen`,
+    new RegExp(`<button[^>]*col-btn[^>]*>\\s*${col}\\b`).test(touchHtml),
+    'column still rendered',
   )
 }
 
@@ -932,6 +986,94 @@ check(
   treeDeep.body?.files?.[0]?.name,
 )
 
+// ── non-admins have no personal drive ───────────────────────────────────────
+// Any Google account could previously sign in, get a "My Drive" and upload into
+// personal storage. Only admins get a drive; everyone else works inside shares.
+{
+  const PLAIN = 'plain-user@hozza-cloud.test'
+  const PLAIN_PW = 'Pl-' + Math.random().toString(36).slice(2) + '!Aa'
+  for (const u of (await admin.auth.admin.listUsers()).data.users) {
+    if (u.email === PLAIN) await admin.auth.admin.deleteUser(u.id)
+  }
+  const { data: plainUser } = await admin.auth.admin.createUser({
+    email: PLAIN,
+    password: PLAIN_PW,
+    email_confirm: true,
+  })
+
+  const pj = new Map()
+  const pssr = createServerClient(env.SUPABASE_URL, env.SUPABASE_KEY, {
+    cookies: {
+      getAll: () => [...pj].map(([name, value]) => ({ name, value })),
+      setAll: (cs) => cs.forEach((c) => pj.set(c.name, c.value)),
+    },
+  })
+  await pssr.auth.signInWithPassword({ email: PLAIN, password: PLAIN_PW })
+  const pc = [...pj].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ')
+  const asPlain = async (path, opts = {}) => {
+    const res = await fetch(BASE + path, {
+      ...opts,
+      headers: { cookie: pc, 'content-type': 'application/json', ...(opts.headers || {}) },
+    })
+    return { status: res.status, body: await res.json().catch(() => null) }
+  }
+
+  const rootsBefore = await admin
+    .from('folders')
+    .select('id', { count: 'exact', head: true })
+    .eq('owner_id', plainUser.user.id)
+  check(
+    'signing up as a non-admin creates no personal drive',
+    rootsBefore.count === 0,
+    `${rootsBefore.count} folder(s)`,
+  )
+
+  let p = await asPlain('/api/folders/root')
+  check(
+    'their root is a virtual Shared with me view',
+    p.status === 200 && p.body?.isVirtual === true,
+    `HTTP ${p.status} isVirtual=${p.body?.isVirtual}`,
+  )
+  check(
+    'which reports read-only and has no real folder id',
+    p.body?.permission === 'read' && p.body?.folder?.id === null,
+    p.body?.permission,
+  )
+
+  p = await asPlain('/api/folders', {
+    method: 'POST',
+    body: JSON.stringify({ parentId: rootId, name: 'Intruder' }),
+  })
+  check("they cannot create a folder in someone else's drive", p.status === 404, `HTTP ${p.status}`)
+
+  p = await asPlain(`/api/folders/${rootId}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'x.png', sizeBytes: 10, mimeType: 'image/png' }),
+  })
+  check('nor upload into it', p.status === 404, `HTTP ${p.status}`)
+
+  // Share an upload folder with them: that is the one place they may write.
+  await api(`/api/folders/${shareChild.id}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({ audience: 'email', emails: [PLAIN], permission: 'upload' }),
+  })
+  p = await asPlain('/api/folders/root')
+  check(
+    'the shared folder appears on their virtual root',
+    p.body?.sharedWithMe?.some((f) => f.id === shareChild.id),
+    JSON.stringify(p.body?.sharedWithMe?.map((f) => f.name)),
+  )
+
+  p = await asPlain(`/api/folders/${shareChild.id}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'allowed.png', sizeBytes: png.length, mimeType: 'image/png' }),
+  })
+  check('they CAN upload where a share grants it', p.status === 200, `HTTP ${p.status}`)
+  trackFile(p.body?.fileId)
+
+  await admin.auth.admin.deleteUser(plainUser.user.id)
+}
+
 // ── validation errors ───────────────────────────────────────────────────────
 // Every endpoint used a bare Zod .parse(), which throws a ZodError that Nitro
 // does not recognise — so a two-character password and a typo'd email both came
@@ -993,12 +1135,12 @@ const asFriend = async (path) => {
 
 let f = await asFriend('/api/folders/root')
 check(
-  'a new non-admin gets their own root',
-  f.status === 200 && f.body?.folder?.name === 'My Drive',
-  `HTTP ${f.status}`,
+  'a non-admin recipient lands on the virtual Shared with me root',
+  f.status === 200 && f.body?.isVirtual === true,
+  `HTTP ${f.status} isVirtual=${f.body?.isVirtual}`,
 )
 check(
-  'their own drive is empty',
+  'and has no personal drive of their own',
   !f.body?.folders?.length && !f.body?.files?.length,
   `${f.body?.folders?.length} folder(s)`,
 )
@@ -1062,6 +1204,7 @@ await admin.auth.admin.deleteUser(friendUser.user.id)
 // R2 objects are NOT cascaded — soft delete deliberately leaves them for the
 // retention window — so remove the ones this run created directly.
 await admin.auth.admin.deleteUser(created.user.id)
+await admin.from('admin_emails').delete().eq('email', EMAIL)
 
 const s3 = new S3Client({
   region: 'auto',

@@ -1,4 +1,5 @@
 // @ts-check
+import prettier from 'eslint-config-prettier'
 import withNuxt from './.nuxt/eslint.config.mjs'
 
 export default withNuxt(
@@ -21,4 +22,13 @@ export default withNuxt(
       '@typescript-eslint/no-explicit-any': 'off',
     },
   },
+  /*
+   * Must be last: switches off every ESLint rule that overlaps with Prettier.
+   *
+   * Turning off @nuxt/eslint's `stylistic` set was not enough — eslint-plugin-vue
+   * ships formatting rules of its own outside it, and `vue/html-self-closing`
+   * in particular wants `<img ...>` while Prettier writes `<img ... />`. With
+   * both active, every save flipped the same lines back and forth.
+   */
+  prettier,
 )

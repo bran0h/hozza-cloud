@@ -20,7 +20,7 @@ const props = defineProps<{
   selected?: boolean
 }>()
 
-defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
+const emit = defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
 
 const { resolve } = useIcons()
 const failed = ref(false)
@@ -45,6 +45,9 @@ const typeLabel = computed(() => {
 const sizeLabel = computed(() => formatBytes(props.item.size_bytes ?? 0))
 const isPending = computed(() => props.item.status === 'pending')
 const ownerLabel = computed(() => props.item.owner?.full_name || props.item.owner?.email || '—')
+
+// Touch equivalent of the right-click menu.
+const longPress = useLongPress((e) => emit('contextmenu', e))
 </script>
 
 <template>
@@ -57,7 +60,12 @@ const ownerLabel = computed(() => props.item.owner?.full_name || props.item.owne
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
     @keydown.enter="$emit('open')"
-    @contextmenu.prevent.stop="$emit('contextmenu', $event)"
+    @contextmenu.prevent.stop="emit('contextmenu', $event)"
+    @touchstart.passive="longPress.onTouchstart"
+    @touchmove.passive="longPress.onTouchmove"
+    @touchend="longPress.onTouchend"
+    @touchcancel="longPress.onTouchcancel"
+    @click.capture="longPress.onClickCapture"
   >
     <div class="cell name">
       <img
@@ -68,8 +76,8 @@ const ownerLabel = computed(() => props.item.owner?.full_name || props.item.owne
         loading="lazy"
         decoding="async"
         @error="failed = true"
-      >
-      <img v-else :src="iconUrl" :alt="''" class="icon" aria-hidden="true" >
+      />
+      <img v-else :src="iconUrl" :alt="''" class="icon" aria-hidden="true" />
       <NEllipsis class="label">
         {{ item.name }}
       </NEllipsis>
@@ -107,13 +115,29 @@ const ownerLabel = computed(() => props.item.owner?.full_name || props.item.owne
         {{ formatDateTime(item.updated_at) }}
       </NText>
     </div>
+    <button
+      type="button"
+      class="kebab"
+      aria-label="More actions"
+      @click.stop="$emit('contextmenu', $event)"
+      @dblclick.stop
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+        <circle cx="8" cy="3" r="1.5" />
+        <circle cx="8" cy="8" r="1.5" />
+        <circle cx="8" cy="13" r="1.5" />
+      </svg>
+    </button>
   </div>
 </template>
 
 <style scoped>
 .row {
+  -webkit-touch-callout: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px 150px;
+  grid-template-columns: minmax(260px, 1fr) 120px 150px 88px 160px 160px 36px;
+  /* Matches .list-head — the two must stay in step or the header drifts. */
+  min-width: 980px;
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
@@ -173,38 +197,32 @@ const ownerLabel = computed(() => props.item.owner?.full_name || props.item.owne
   font-variant-numeric: tabular-nums;
 }
 
-/* Drop the least useful columns first as the viewport narrows, rather than
-   letting the name — the only column you actually navigate by — get crushed. */
-@media (max-width: 1300px) {
-  .row {
-    grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px;
-  }
-  .date:last-child {
-    display: none;
-  }
+/* Same reason as the cards: no right-click on touch. */
+.kebab {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
 }
-@media (max-width: 1080px) {
-  .row {
-    grid-template-columns: minmax(0, 1fr) 120px 140px 88px;
-  }
-  .date {
-    display: none;
-  }
+.row:hover .kebab,
+.row:focus-within .kebab,
+.kebab:focus-visible {
+  opacity: 1;
 }
-@media (max-width: 840px) {
-  .row {
-    grid-template-columns: minmax(0, 1fr) 140px 88px;
-  }
-  .type {
-    display: none;
-  }
+.kebab:hover {
+  background: rgb(128 128 128 / 18%);
 }
-@media (max-width: 620px) {
-  .row {
-    grid-template-columns: minmax(0, 1fr) 88px;
-  }
-  .owner {
-    display: none;
+@media (hover: none) {
+  .kebab {
+    opacity: 1;
   }
 }
 </style>

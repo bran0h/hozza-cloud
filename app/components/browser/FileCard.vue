@@ -18,7 +18,7 @@ const props = defineProps<{
   thumbSrc?: string
 }>()
 
-defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
+const emit = defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
 
 const { resolve } = useIcons()
 
@@ -28,6 +28,9 @@ const iconUrl = computed(() => resolve(props.file.mime_type, props.file.extensio
 const duration = computed(() => formatDuration(props.file.duration_seconds))
 const isPending = computed(() => props.file.status === 'pending')
 const failed = ref(false)
+
+// Touch equivalent of the right-click menu.
+const longPress = useLongPress((e) => emit('contextmenu', e))
 </script>
 
 <template>
@@ -39,9 +42,27 @@ const failed = ref(false)
     tabindex="0"
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
-    @contextmenu.prevent.stop="$emit('contextmenu', $event)"
+    @contextmenu.prevent.stop="emit('contextmenu', $event)"
+    @touchstart.passive="longPress.onTouchstart"
+    @touchmove.passive="longPress.onTouchmove"
+    @touchend="longPress.onTouchend"
+    @touchcancel="longPress.onTouchcancel"
+    @click.capture="longPress.onClickCapture"
     @keydown.enter="$emit('open')"
   >
+    <button
+      type="button"
+      class="kebab"
+      aria-label="More actions"
+      @click.stop="$emit('contextmenu', $event)"
+      @dblclick.stop
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+        <circle cx="8" cy="3" r="1.5" />
+        <circle cx="8" cy="8" r="1.5" />
+        <circle cx="8" cy="13" r="1.5" />
+      </svg>
+    </button>
     <div class="thumb">
       <!-- Fall back to the file-type icon if the preview 404s or was never made -->
       <img
@@ -52,8 +73,8 @@ const failed = ref(false)
         decoding="async"
         class="preview"
         @error="failed = true"
-      >
-      <img v-else :src="iconUrl" :alt="''" class="icon" aria-hidden="true" >
+      />
+      <img v-else :src="iconUrl" :alt="''" class="icon" aria-hidden="true" />
       <span v-if="duration" class="badge">{{ duration }}</span>
       <span v-if="isPending" class="badge pending-badge">uploading…</span>
     </div>
@@ -70,6 +91,8 @@ const failed = ref(false)
 
 <style scoped>
 .card {
+  -webkit-touch-callout: none;
+  position: relative;
   /* These are click and double-click targets; without this, opening a file
      smears a text selection across the grid. */
   user-select: none;
@@ -152,5 +175,43 @@ const failed = ref(false)
 }
 .size {
   font-size: 11px;
+}
+
+/*
+ * Touch devices have no right-click, so the context menu needs a real control.
+ * Always visible on touch (no hover to reveal it), hover-revealed on pointer
+ * devices so it does not clutter a dense grid.
+ */
+.kebab {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  color: inherit;
+  background: color-mix(in srgb, var(--n-color, #fff) 82%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 18%);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.card:hover .kebab,
+.card:focus-within .kebab,
+.kebab:focus-visible {
+  opacity: 1;
+}
+.kebab:hover {
+  background: color-mix(in srgb, var(--n-color, #fff) 96%, transparent);
+}
+@media (hover: none) {
+  .kebab {
+    opacity: 1;
+  }
 }
 </style>

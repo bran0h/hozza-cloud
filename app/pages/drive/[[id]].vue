@@ -1,13 +1,18 @@
 <script setup lang="ts">
+import type { DropdownOption } from 'naive-ui'
 import {
-  NBreadcrumb, NBreadcrumbItem, NButton, NEmpty, NGrid, NGridItem, NInput,
-  NModal, NSpace, NSpin, NText, useDialog, useMessage,
+  NBreadcrumb, NBreadcrumbItem, NButton, NButtonGroup, NDropdown, NEmpty,
+  NInput, NModal, NSpace, NSpin, NText, NTooltip, useDialog, useMessage,
 } from 'naive-ui'
+import { SORT_LABELS, sortItems } from '~/composables/useDrivePrefs'
+import type { FileRow, FolderRow } from '~~/shared/types'
 
 const route = useRoute()
+const user = useSupabaseUser()
 const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
+const { sortKey, sortDir, view, toggleDir } = useDrivePrefs()
 const { enqueue, items: uploads } = useUploader()
 
 // No id in the URL means the caller's own root; the server resolves it so the
@@ -24,22 +29,61 @@ useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
 const canWrite = computed(() => data.value?.permission === 'owner' || data.value?.permission === 'upload')
 const isOwner = computed(() => data.value?.permission === 'owner')
+
+/**
+ * A read-only share member can select an item but must not be offered rename or
+ * delete. The API refuses them either way; showing the buttons just invites a
+ * pointless error. Owners may act on anything here, upload members only on what
+ * they uploaded themselves.
+ */
+const selectedIsMine = computed(() => {
+  if (!selected.value || !data.value) return false
+  if (isOwner.value) return true
+  const file = data.value.files.find((f: any) => f.id === selected.value)
+  return file ? file.owner_id === user.value?.id : false
+})
+const canModifySelection = computed(() => canWrite.value && selectedIsMine.value)
 const isEmpty = computed(() => !data.value?.folders.length && !data.value?.files.length)
+
+// Folders always precede files, and each group is sorted independently — the
+// alternative (one mixed list) makes a folder impossible to find once a
+// directory has more than a screenful of files in it.
+const sortedFolders = computed(() =>
+  sortItems<FolderRow>((data.value?.folders ?? []) as FolderRow[], sortKey.value, sortDir.value))
+const sortedFiles = computed(() =>
+  sortItems<FileRow>((data.value?.files ?? []) as FileRow[], sortKey.value, sortDir.value))
+
+const sortOptions = computed<DropdownOption[]>(() =>
+  (Object.keys(SORT_LABELS) as Array<keyof typeof SORT_LABELS>).map(key => ({
+    label: SORT_LABELS[key],
+    key,
+    icon: key === sortKey.value ? () => h('span', { style: 'font-size:12px' }, '✓') : undefined,
+  })),
+)
 
 // ── selection ───────────────────────────────────────────────────────────────
 const selected = ref<string | null>(null)
-function select(id: string) { selected.value = selected.value === id ? null : id }
+function select(id: string) {
+  selected.value = selected.value === id ? null : id
+}
 
 // ── navigation ──────────────────────────────────────────────────────────────
-function openFolder(id: string) { navigateTo(`/drive/${id}`) }
-function openFile(id: string) { window.open(`/api/files/${id}/url`, '_blank', 'noopener') }
+function openFolder(id: string) {
+  navigateTo(`/drive/${id}`)
+}
+
+function openFile(id: string) {
+  window.open(`/api/files/${id}/url`, '_blank', 'noopener')
+}
 
 // ── upload ──────────────────────────────────────────────────────────────────
 const fileInput = ref<HTMLInputElement>()
 const dragging = ref(false)
 let dragDepth = 0
 
-function pickFiles() { fileInput.value?.click() }
+function pickFiles() {
+  fileInput.value?.click()
+}
 
 function onPicked(e: Event) {
   const input = e.target as HTMLInputElement
@@ -57,8 +101,19 @@ function onDrop(e: DragEvent) {
 
 // dragenter/dragleave fire for every child element, so count depth rather than
 // toggling on each event — otherwise the overlay flickers as the cursor moves.
-function onDragEnter() { if (canWrite.value) { dragDepth++; dragging.value = true } }
-function onDragLeave() { if (--dragDepth <= 0) { dragDepth = 0; dragging.value = false } }
+function onDragEnter() {
+  if (!canWrite.value) return
+  dragDepth++
+  dragging.value = true
+}
+
+function onDragLeave() {
+  dragDepth--
+  if (dragDepth <= 0) {
+    dragDepth = 0
+    dragging.value = false
+  }
+}
 
 // refresh the listing once the queue drains
 watch(() => uploads.value.filter(u => u.state === 'done').length, (now, before) => {
@@ -81,10 +136,86 @@ async function createFolder() {
     showNewFolder.value = false
     newFolderName.value = ''
     await refresh()
-  } catch (e: any) {
+  }
+  catch (e: any) {
     message.error(e?.data?.message ?? 'Could not create the folder')
-  } finally {
+  }
+  finally {
     creating.value = false
+  }
+}
+
+// ── context menu ────────────────────────────────────────────────────────────
+const menu = reactive({ show: false, x: 0, y: 0 })
+
+function openContextMenu(e: MouseEvent, id?: string) {
+  // Right-clicking an item also selects it, so the menu and the toolbar always
+  // agree about what is being acted on.
+  if (id) selected.value = id
+  else selected.value = null
+
+  menu.show = false
+  menu.x = e.clientX
+  menu.y = e.clientY
+  // Re-show on the next tick, otherwise naive-ui keeps the previous position
+  // when the menu is already open and you right-click something else.
+  nextTick(() => {
+    menu.show = true
+  })
+}
+
+const menuOptions = computed<DropdownOption[]>(() => {
+  const folder = data.value?.folders.find((f: any) => f.id === selected.value)
+  const file = data.value?.files.find((f: any) => f.id === selected.value)
+
+  if (!folder && !file) {
+    // Background click: offer the things that act on this folder.
+    return canWrite.value
+      ? [
+          { label: 'Upload files', key: 'upload' },
+          { label: 'New folder', key: 'new-folder' },
+        ]
+      : [{ label: 'Nothing to do here', key: 'noop', disabled: true }]
+  }
+
+  const options: DropdownOption[] = [{ label: 'Open', key: 'open' }]
+  if (file) {
+    options.push({ label: 'Download', key: 'download' })
+  }
+  if (canModifySelection.value) {
+    options.push(
+      { type: 'divider', key: 'd1' },
+      { label: 'Rename', key: 'rename' },
+      { label: 'Move to trash', key: 'delete' },
+    )
+  }
+  return options
+})
+
+function onMenuSelect(key: string) {
+  menu.show = false
+  switch (key) {
+    case 'open': {
+      const folder = data.value?.folders.find((f: any) => f.id === selected.value)
+      if (folder) openFolder(folder.id)
+      else if (selected.value) openFile(selected.value)
+      break
+    }
+    case 'download':
+      if (selected.value) window.open(`/api/files/${selected.value}/url?download=1`, '_blank', 'noopener')
+      break
+    case 'rename':
+      startRename()
+      break
+    case 'delete':
+      confirmDelete()
+      break
+    case 'upload':
+      pickFiles()
+      break
+    case 'new-folder':
+      showNewFolder.value = true
+      break
   }
 }
 
@@ -108,7 +239,8 @@ async function commitRename() {
     })
     renaming.value = null
     await refresh()
-  } catch (e: any) {
+  }
+  catch (e: any) {
     message.error(e?.data?.message ?? 'Rename failed')
   }
 }
@@ -132,7 +264,8 @@ function confirmDelete() {
         await $fetch(`/api/${folder ? 'folders' : 'files'}/${target.id}`, { method: 'DELETE' })
         selected.value = null
         await refresh()
-      } catch (e: any) {
+      }
+      catch (e: any) {
         message.error(e?.data?.message ?? 'Delete failed')
       }
     },
@@ -147,96 +280,356 @@ function confirmDelete() {
     @dragleave.prevent="onDragLeave"
     @dragover.prevent
     @drop.prevent="onDrop"
+    @contextmenu.prevent="openContextMenu($event)"
   >
-    <div v-if="error" class="center">
+    <div
+      v-if="error"
+      class="center"
+    >
       <NEmpty :description="(error as any)?.data?.message ?? 'Could not open this folder'" />
     </div>
 
     <template v-else>
       <div class="toolbar">
         <NBreadcrumb>
-          <NBreadcrumbItem @click="navigateTo('/drive')">My Drive</NBreadcrumbItem>
+          <NBreadcrumbItem @click="navigateTo('/drive')">
+            My Drive
+          </NBreadcrumbItem>
           <NBreadcrumbItem
-            v-for="crumb in (data?.breadcrumbs ?? []).slice(1)" :key="crumb.id"
+            v-for="crumb in (data?.breadcrumbs ?? []).slice(1)"
+            :key="crumb.id"
             @click="openFolder(crumb.id)"
           >
             {{ crumb.name }}
           </NBreadcrumbItem>
-          <NBreadcrumbItem v-if="!data?.isRoot">{{ data?.folder.name }}</NBreadcrumbItem>
+          <NBreadcrumbItem v-if="!data?.isRoot">
+            {{ data?.folder.name }}
+          </NBreadcrumbItem>
         </NBreadcrumb>
 
-        <NSpace :wrap="false" size="small">
-          <template v-if="selected">
-            <NButton size="small" @click="startRename">Rename</NButton>
-            <NButton size="small" type="error" ghost @click="confirmDelete">Delete</NButton>
+        <NSpace
+          :wrap="false"
+          size="small"
+        >
+          <NDropdown
+            trigger="click"
+            :options="sortOptions"
+            @select="(k: any) => (sortKey = k)"
+          >
+            <NButton
+              size="small"
+              quaternary
+            >
+              Sort: {{ SORT_LABELS[sortKey] }}
+            </NButton>
+          </NDropdown>
+
+          <NTooltip :delay="400">
+            <template #trigger>
+              <NButton
+                size="small"
+                quaternary
+                :aria-label="sortDir === 'asc' ? 'Sort descending' : 'Sort ascending'"
+                @click="toggleDir"
+              >
+                <span
+                  class="dir"
+                  :class="{ desc: sortDir === 'desc' }"
+                  aria-hidden="true"
+                >↑</span>
+              </NButton>
+            </template>
+            {{ sortDir === 'asc' ? 'Ascending' : 'Descending' }}
+          </NTooltip>
+
+          <NButtonGroup size="small">
+            <NButton
+              :type="view === 'grid' ? 'primary' : 'default'"
+              :ghost="view === 'grid'"
+              aria-label="Grid view"
+              @click="view = 'grid'"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect
+                  x="1"
+                  y="1"
+                  width="6"
+                  height="6"
+                  rx="1.4"
+                />
+                <rect
+                  x="9"
+                  y="1"
+                  width="6"
+                  height="6"
+                  rx="1.4"
+                />
+                <rect
+                  x="1"
+                  y="9"
+                  width="6"
+                  height="6"
+                  rx="1.4"
+                />
+                <rect
+                  x="9"
+                  y="9"
+                  width="6"
+                  height="6"
+                  rx="1.4"
+                />
+              </svg>
+            </NButton>
+            <NButton
+              :type="view === 'list' ? 'primary' : 'default'"
+              :ghost="view === 'list'"
+              aria-label="List view"
+              @click="view = 'list'"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect
+                  x="1"
+                  y="2"
+                  width="14"
+                  height="2"
+                  rx="1"
+                />
+                <rect
+                  x="1"
+                  y="7"
+                  width="14"
+                  height="2"
+                  rx="1"
+                />
+                <rect
+                  x="1"
+                  y="12"
+                  width="14"
+                  height="2"
+                  rx="1"
+                />
+              </svg>
+            </NButton>
+          </NButtonGroup>
+
+          <template v-if="selected && canModifySelection">
+            <NButton
+              size="small"
+              @click="startRename"
+            >
+              Rename
+            </NButton>
+            <NButton
+              size="small"
+              type="error"
+              ghost
+              @click="confirmDelete"
+            >
+              Delete
+            </NButton>
           </template>
-          <NButton v-if="canWrite" size="small" @click="showNewFolder = true">New folder</NButton>
-          <NButton v-if="canWrite" size="small" type="primary" @click="pickFiles">Upload</NButton>
+          <NButton
+            v-if="canWrite"
+            size="small"
+            @click="showNewFolder = true"
+          >
+            New folder
+          </NButton>
+          <NButton
+            v-if="canWrite"
+            size="small"
+            type="primary"
+            @click="pickFiles"
+          >
+            Upload
+          </NButton>
         </NSpace>
       </div>
 
-      <div v-if="pending" class="center"><NSpin /></div>
+      <div
+        v-if="pending"
+        class="center"
+      >
+        <NSpin />
+      </div>
 
-      <div v-else-if="isEmpty" class="center">
+      <div
+        v-else-if="isEmpty"
+        class="center"
+      >
         <NEmpty :description="canWrite ? 'Drop files here to upload' : 'This folder is empty'">
-          <template v-if="canWrite" #extra>
-            <NButton size="small" @click="pickFiles">Choose files</NButton>
+          <template
+            v-if="canWrite"
+            #extra
+          >
+            <NButton
+              size="small"
+              @click="pickFiles"
+            >
+              Choose files
+            </NButton>
           </template>
         </NEmpty>
       </div>
 
       <template v-else>
-        <section v-if="data?.folders.length" class="section">
-          <NText depth="3" class="label">Folders</NText>
-          <NGrid cols="2 s:3 m:4 l:5 xl:6" :x-gap="12" :y-gap="12" responsive="screen">
-            <NGridItem v-for="f in data.folders" :key="f.id">
+        <!-- Grid -->
+        <template v-if="view === 'grid'">
+          <section
+            v-if="sortedFolders.length"
+            class="section"
+          >
+            <NText
+              depth="3"
+              class="label"
+            >
+              Folders
+            </NText>
+            <div class="grid">
               <BrowserFolderCard
-                :folder="f" :selected="selected === f.id"
-                @select="select(f.id)" @open="openFolder(f.id)"
+                v-for="f in sortedFolders"
+                :key="f.id"
+                :folder="f"
+                :selected="selected === f.id"
+                @select="select(f.id)"
+                @open="openFolder(f.id)"
+                @contextmenu="openContextMenu($event, f.id)"
               />
-            </NGridItem>
-          </NGrid>
-        </section>
+            </div>
+          </section>
 
-        <section v-if="data?.files.length" class="section">
-          <NText depth="3" class="label">Files</NText>
-          <NGrid cols="2 s:3 m:4 l:5 xl:6" :x-gap="12" :y-gap="12" responsive="screen">
-            <NGridItem v-for="f in data.files" :key="f.id">
+          <section
+            v-if="sortedFiles.length"
+            class="section"
+          >
+            <NText
+              depth="3"
+              class="label"
+            >
+              Files
+            </NText>
+            <div class="grid">
               <BrowserFileCard
-                :file="f" :selected="selected === f.id"
-                @select="select(f.id)" @open="openFile(f.id)"
+                v-for="f in sortedFiles"
+                :key="f.id"
+                :file="f"
+                :selected="selected === f.id"
+                @select="select(f.id)"
+                @open="openFile(f.id)"
+                @contextmenu="openContextMenu($event, f.id)"
               />
-            </NGridItem>
-          </NGrid>
-        </section>
+            </div>
+          </section>
+        </template>
+
+        <!-- List -->
+        <div
+          v-else
+          class="list"
+        >
+          <div class="list-head">
+            <span>Name</span>
+            <span class="col-type">Type</span>
+            <span class="col-size">Size</span>
+            <span class="col-date">Created</span>
+            <span class="col-date last">Modified</span>
+          </div>
+
+          <BrowserItemRow
+            v-for="f in sortedFolders"
+            :key="f.id"
+            :item="f"
+            kind="folder"
+            :selected="selected === f.id"
+            @select="select(f.id)"
+            @open="openFolder(f.id)"
+            @contextmenu="openContextMenu($event, f.id)"
+          />
+          <BrowserItemRow
+            v-for="f in sortedFiles"
+            :key="f.id"
+            :item="f"
+            kind="file"
+            :selected="selected === f.id"
+            @select="select(f.id)"
+            @open="openFile(f.id)"
+            @contextmenu="openContextMenu($event, f.id)"
+          />
+        </div>
       </template>
     </template>
 
-    <div v-if="dragging" class="dropzone"><span>Drop to upload</span></div>
+    <div
+      v-if="dragging"
+      class="dropzone"
+    >
+      <span>Drop to upload</span>
+    </div>
 
-    <input ref="fileInput" type="file" multiple hidden @change="onPicked">
+    <input
+      ref="fileInput"
+      type="file"
+      multiple
+      hidden
+      @change="onPicked"
+    >
 
     <NModal
-      v-model:show="showNewFolder" preset="dialog" title="New folder"
-      positive-text="Create" negative-text="Cancel"
-      :loading="creating" @positive-click="createFolder"
+      v-model:show="showNewFolder"
+      preset="dialog"
+      title="New folder"
+      positive-text="Create"
+      negative-text="Cancel"
+      :loading="creating"
+      @positive-click="createFolder"
     >
       <NInput
-        v-model:value="newFolderName" placeholder="Folder name" autofocus
+        v-model:value="newFolderName"
+        placeholder="Folder name"
+        autofocus
         @keydown.enter="createFolder"
       />
     </NModal>
 
     <NModal
-      :show="!!renaming" preset="dialog" title="Rename"
-      positive-text="Save" negative-text="Cancel"
-      @update:show="v => !v && (renaming = null)" @positive-click="commitRename"
+      :show="!!renaming"
+      preset="dialog"
+      title="Rename"
+      positive-text="Save"
+      negative-text="Cancel"
+      @update:show="v => !v && (renaming = null)"
+      @positive-click="commitRename"
     >
       <NInput
-        v-if="renaming" v-model:value="renaming.name" autofocus
+        v-if="renaming"
+        v-model:value="renaming.name"
+        autofocus
         @keydown.enter="commitRename"
       />
     </NModal>
+
+    <NDropdown
+      trigger="manual"
+      placement="bottom-start"
+      :show="menu.show"
+      :x="menu.x"
+      :y="menu.y"
+      :options="menuOptions"
+      @select="onMenuSelect"
+      @clickoutside="menu.show = false"
+    />
 
     <BrowserUploadQueue />
   </div>
@@ -244,12 +637,61 @@ function confirmDelete() {
 
 <style scoped>
 .browser { position: relative; min-height: calc(100vh - 104px); }
+/* Chrome is for clicking, not reading — but leave form fields selectable. */
+.toolbar, .label, .dropzone { user-select: none; -webkit-user-select: none; }
+.toolbar :where(input, textarea) { user-select: text; -webkit-user-select: text; }
 .toolbar {
   display: flex; align-items: center; justify-content: space-between;
   gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
 }
 .section { margin-bottom: 28px; }
 .label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
+/*
+ * auto-fill + minmax rather than fixed breakpoints: the column count then
+ * follows the actual available width continuously, so it stays right at any
+ * viewport and inside a narrowed window, not just at the sizes we guessed.
+ */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
+  gap: 14px;
+}
+@media (max-width: 700px) { .grid { --card-min: 132px; gap: 10px; } }
+@media (min-width: 1800px) { .grid { --card-min: 190px; } }
+
+/* Column widths mirror ItemRow.vue — they must stay in step or the header
+   drifts out of alignment with the rows beneath it. */
+.list { display: flex; flex-direction: column; gap: 2px; }
+.list-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 90px 160px 160px;
+  gap: 12px;
+  padding: 0 12px 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  opacity: .55;
+  user-select: none;
+  -webkit-user-select: none;
+  border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, .18));
+  margin-bottom: 6px;
+}
+.col-size { text-align: right; }
+@media (max-width: 1100px) {
+  .list-head { grid-template-columns: minmax(0, 1fr) 130px 90px 160px; }
+  .col-date.last { display: none; }
+}
+@media (max-width: 860px) {
+  .list-head { grid-template-columns: minmax(0, 1fr) 130px 90px; }
+  .col-date { display: none; }
+}
+@media (max-width: 620px) {
+  .list-head { grid-template-columns: minmax(0, 1fr) 90px; }
+  .col-type { display: none; }
+}
+
+.dir { display: inline-block; transition: transform .18s ease; font-size: 13px; line-height: 1; }
+.dir.desc { transform: rotate(180deg); }
 .center { display: grid; place-items: center; padding: 64px 0; }
 .dropzone {
   position: absolute; inset: 0; z-index: 400;

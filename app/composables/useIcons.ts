@@ -26,7 +26,8 @@ export function useIcons() {
 
     try {
       map.value = await request<IconMap>('/api/icons')
-    } catch (err) {
+    }
+    catch (err) {
       // Icons are decoration. Losing them should not take down the folder view.
       console.warn('[icons] could not load the icon map, using the default', err)
       map.value = FALLBACK

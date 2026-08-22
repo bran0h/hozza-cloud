@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NEllipsis, NIcon, NText } from 'naive-ui'
+import { NEllipsis, NText } from 'naive-ui'
 import { formatBytes, formatDuration } from '~/utils/format'
 
 const props = defineProps<{
@@ -16,7 +16,7 @@ const props = defineProps<{
   selected?: boolean
 }>()
 
-defineEmits<{ open: [], select: [MouseEvent] }>()
+defineEmits<{ open: [], select: [MouseEvent], contextmenu: [MouseEvent] }>()
 
 const { resolve } = useIcons()
 
@@ -30,32 +30,65 @@ const failed = ref(false)
 
 <template>
   <div
-    class="card" :class="{ selected, pending: isPending }"
-    role="button" tabindex="0"
+    class="card"
+    :class="{ selected, pending: isPending }"
+    role="button"
+    tabindex="0"
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
+    @contextmenu.prevent="$emit('contextmenu', $event)"
     @keydown.enter="$emit('open')"
   >
     <div class="thumb">
       <!-- Fall back to the file-type icon if the preview 404s or was never made -->
       <img
         v-if="hasThumb && !failed"
-        :src="thumbUrl" :alt="file.name" loading="lazy" decoding="async"
-        class="preview" @error="failed = true"
+        :src="thumbUrl"
+        :alt="file.name"
+        loading="lazy"
+        decoding="async"
+        class="preview"
+        @error="failed = true"
       >
-      <img v-else :src="iconUrl" :alt="''" class="icon" aria-hidden="true">
-      <span v-if="duration" class="badge">{{ duration }}</span>
-      <span v-if="isPending" class="badge pending-badge">uploading…</span>
+      <img
+        v-else
+        :src="iconUrl"
+        :alt="''"
+        class="icon"
+        aria-hidden="true"
+      >
+      <span
+        v-if="duration"
+        class="badge"
+      >{{ duration }}</span>
+      <span
+        v-if="isPending"
+        class="badge pending-badge"
+      >uploading…</span>
     </div>
     <div class="meta">
-      <NEllipsis :line-clamp="2" class="name">{{ file.name }}</NEllipsis>
-      <NText depth="3" class="size">{{ formatBytes(file.size_bytes) }}</NText>
+      <NEllipsis
+        :line-clamp="2"
+        class="name"
+      >
+        {{ file.name }}
+      </NEllipsis>
+      <NText
+        depth="3"
+        class="size"
+      >
+        {{ formatBytes(file.size_bytes) }}
+      </NText>
     </div>
   </div>
 </template>
 
 <style scoped>
 .card {
+  /* These are click and double-click targets; without this, opening a file
+     smears a text selection across the grid. */
+  user-select: none;
+  -webkit-user-select: none;
   border: 1px solid var(--n-border-color, rgba(128, 128, 128, .2));
   border-radius: 10px;
   overflow: hidden;
@@ -72,14 +105,14 @@ const failed = ref(false)
 
 .thumb {
   position: relative;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
   background: rgba(128, 128, 128, .07);
   overflow: hidden;
 }
 .preview { width: 100%; height: 100%; object-fit: cover; display: block; }
-.icon { width: 52px; height: 52px; opacity: .85; }
+.icon { width: 44%; max-width: 68px; opacity: .85; }
 
 .badge {
   position: absolute; right: 6px; bottom: 6px;

@@ -6,7 +6,7 @@ const mode = useThemeMode()
 const theme = computed(() => (mode.value === 'dark' ? darkTheme : null))
 
 useHead({
-  titleTemplate: (t) => (t ? `${t} · hozza cloud` : 'hozza cloud'),
+  titleTemplate: t => (t ? `${t} · hozza cloud` : 'hozza cloud'),
   htmlAttrs: { lang: 'en' },
 })
 </script>
@@ -17,7 +17,11 @@ useHead({
     node. A folder grid renders hundreds of components; without it the SSR
     payload balloons.
   -->
-  <NConfigProvider :theme="theme" :theme-overrides="themeOverrides" inline-theme-disabled>
+  <NConfigProvider
+    :theme="theme"
+    :theme-overrides="themeOverrides"
+    inline-theme-disabled
+  >
     <NLoadingBarProvider>
       <NDialogProvider>
         <NNotificationProvider>

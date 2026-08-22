@@ -101,7 +101,8 @@ export async function headObject(key: string) {
   try {
     const out = await r2().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }))
     return { size: Number(out.ContentLength ?? 0), contentType: out.ContentType ?? null }
-  } catch (err: any) {
+  }
+  catch (err: any) {
     if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NotFound') return null
     throw err
   }

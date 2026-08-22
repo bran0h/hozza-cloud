@@ -74,7 +74,8 @@ export function useUploader() {
             { method: 'POST' })
           await putWithProgress(item.id, t.uploadUrl, thumb.blob, t.headers)
           hasPreview = true
-        } catch (err) {
+        }
+        catch (err) {
           console.warn('[upload] preview upload failed', err)
         }
       }
@@ -90,13 +91,15 @@ export function useUploader() {
       })
 
       patch(item.id, { state: 'done', progress: 100 })
-    } catch (err: any) {
+    }
+    catch (err: any) {
       if (item.state === 'cancelled') return
       patch(item.id, {
         state: 'error',
         error: err?.data?.message ?? err?.message ?? 'Upload failed',
       })
-    } finally {
+    }
+    finally {
       controllers.delete(item.id)
       void pump()
     }
@@ -115,7 +118,7 @@ export function useUploader() {
       controllers.set(id, xhr)
       xhr.open('PUT', url, true)
       for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v)
-      xhr.upload.onprogress = e => {
+      xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
       }
       xhr.onload = () => (xhr.status >= 200 && xhr.status < 300

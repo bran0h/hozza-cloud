@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MAX_FILE_NAME_LENGTH } from '~~/shared/constants'
+import type { Database } from '~~/types/database.types'
 
 const Body = z.object({
   name: z.string().trim().min(1).max(MAX_FILE_NAME_LENGTH).optional(),
@@ -41,7 +42,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const patch: Record<string, unknown> = {}
+  const patch: Database['public']['Tables']['folders']['Update'] = {}
   if (body.name !== undefined) patch.name = body.name
   if (body.parentId !== undefined) patch.parent_id = body.parentId
 

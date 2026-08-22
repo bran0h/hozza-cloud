@@ -71,3 +71,14 @@ export async function requireFolderRead(event: H3Event, folderId: string) {
 export function adminDb(event: H3Event) {
   return serverSupabaseServiceRole(event)
 }
+
+/**
+ * User-scoped client — RLS applies and `auth.uid()` is populated.
+ *
+ * Required for any RPC whose SQL reads `auth.uid()` / `auth.jwt()`. Called
+ * through `adminDb` those resolve to NULL, so a function that gates on
+ * `can_read_folder()` silently returns nothing rather than erroring.
+ */
+export function userDb(event: H3Event) {
+  return serverSupabaseClient(event)
+}

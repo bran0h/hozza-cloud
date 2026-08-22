@@ -1,4 +1,4 @@
-import { type Kysely, sql } from 'kysely'
+import type { Kysely } from 'kysely'
 
 export async function up(db: Kysely<any>): Promise<void> {
   await db.schema.createType('user_role').asEnum(['user', 'admin']).execute()
@@ -13,7 +13,7 @@ export async function up(db: Kysely<any>): Promise<void> {
 
 export async function down(db: Kysely<any>): Promise<void> {
   for (const t of ['icon_match_type', 'preview_status', 'file_status',
-                   'share_permission', 'share_audience', 'user_role']) {
+    'share_permission', 'share_audience', 'user_role']) {
     await db.schema.dropType(t).execute()
   }
 }

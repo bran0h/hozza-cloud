@@ -43,17 +43,28 @@ async function main() {
   const db = createDb()
   try {
     switch (command) {
-      case 'migration:run':      await run(db); break
-      case 'migration:rollback': await rollback(db, { step: num('step'), batch: num('batch') }); break
-      case 'migration:status':   await status(db); break
-      case 'migration:fresh':    await fresh(db, flag('force') === 'true'); break
-      case 'db:seed':            await seed(db); break
+      case 'migration:run':
+        await run(db)
+        break
+      case 'migration:rollback':
+        await rollback(db, { step: num('step'), batch: num('batch') })
+        break
+      case 'migration:status':
+        await status(db)
+        break
+      case 'migration:fresh':
+        await fresh(db, flag('force') === 'true')
+        break
+      case 'db:seed':
+        await seed(db)
+        break
       default:
         console.error(`Unknown command: ${command}`)
         console.log(HELP)
         process.exitCode = 1
     }
-  } finally {
+  }
+  finally {
     await db.destroy()
   }
 }

@@ -3,4 +3,6 @@ definePageMeta({ layout: false })
 await navigateTo('/drive', { replace: true })
 </script>
 
-<template><div /></template>
+<template>
+  <div />
+</template>

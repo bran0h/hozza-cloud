@@ -1,9 +1,9 @@
 import { type Kysely, sql } from 'kysely'
 
 const DEFAULTS: Record<string, unknown> = {
-  max_upload_bytes: 5_368_709_120,      // 5 GiB
+  max_upload_bytes: 5_368_709_120, // 5 GiB
   multipart_threshold_bytes: 104_857_600, // 100 MiB
-  default_quota_bytes: 21_474_836_480,  // 20 GiB
+  default_quota_bytes: 21_474_836_480, // 20 GiB
   trash_retention_days: 30,
   signup_mode: 'invite_only',
 }

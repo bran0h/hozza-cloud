@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import type { Json } from '~~/types/database.types'
 
 /**
  * Append-only trail for the actions worth being able to reconstruct later:
@@ -12,7 +13,7 @@ export async function audit(
   action: string,
   subjectType?: string,
   subjectId?: string,
-  metadata: Record<string, unknown> = {},
+  metadata: Record<string, Json> = {},
 ) {
   try {
     const user = await currentUser(event)
@@ -25,7 +26,8 @@ export async function audit(
       metadata,
       ip: getRequestIP(event, { xForwardedFor: true }) ?? null,
     })
-  } catch (err) {
+  }
+  catch (err) {
     console.error('[audit] failed to record', action, err)
   }
 }

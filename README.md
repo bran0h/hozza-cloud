@@ -82,6 +82,30 @@ session advisory lock, which is why `DATABASE_URL` must be the direct connection
 or session pooler — a transaction pooler will not hold it, and two concurrent
 deploys could interleave DDL.
 
+## Folder sizes
+
+Folders report the recursive size of their whole subtree, computed in Postgres by
+`public.folder_child_sizes` — one aggregate for every child of a folder rather
+than a query per row, leaning on the `folders_ancestors_gin` index. Only `ready`
+files count: a reserved-but-never-uploaded row has no bytes behind it in R2.
+
+## Quality gates
+
+```bash
+pnpm lint          # ESLint (@nuxt/eslint), eslint . --fix to autofix
+pnpm typecheck     # vue-tsc across app, server and shared
+pnpm db:types      # regenerate types/database.types.ts from the live schema
+```
+
+`pnpm db:types` needs Docker (the Supabase CLI runs postgres-meta in a container)
+and reads `DATABASE_URL` from `.env`. **Re-run it after any migration that
+changes the schema** — without the generated types every Supabase query resolves
+to `never` and typecheck reports errors across every endpoint.
+
+TypeScript is pinned to 6.x via a `pnpm.overrides` entry: typescript-eslint does
+not support TS 7 yet, and a stray transitive copy is enough to make ESLint refuse
+to start.
+
 ## Tests
 
 `test/integration.mjs` drives the whole stack against a **real** Supabase project
@@ -94,6 +118,11 @@ pnpm build
 pnpm start &        # the built server needs .env in its environment
 pnpm test:e2e
 ```
+
+Assertions that inspect SSR HTML must match rendered **class attributes**, not
+bare substrings — Vue inlines each component's scoped `<style>` block into the
+response, so testing for `/list-head/` matches the stylesheet in every view and
+passes when it should not.
 
 `database/tests/rls.sql` is a regression suite for the RLS policies. RLS bugs are
 silent — a too-permissive policy leaks rows and nothing errors — so run it after

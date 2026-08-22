@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   MAX_FILE_NAME_LENGTH, PRESIGN_TTL, extensionOf, isThumbnailable, resolveMimeType,
 } from '~~/shared/constants'
+import { formatBytes } from '~~/shared/format'
 import type { UploadTicket } from '~~/shared/types'
 
 const Body = z.object({
@@ -94,11 +95,4 @@ async function uniqueName(db: any, folderId: string, wanted: string): Promise<st
     if (!taken.has(candidate.toLowerCase())) return candidate
   }
   return `${stem} (${Date.now()})${ext}`
-}
-
-function formatBytes(n: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++ }
-  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`
 }

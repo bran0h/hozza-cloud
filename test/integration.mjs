@@ -14,121 +14,138 @@ import { createClient } from '@supabase/supabase-js'
 import { createServerClient } from '@supabase/ssr'
 import { S3Client, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 
-const env=Object.fromEntries(readFileSync('.env','utf8').split('\n')
-  .filter(l=>l.includes('=')&&!l.trim().startsWith('#'))
-  .map(l=>{const i=l.indexOf('=');return [l.slice(0,i).trim(),l.slice(i+1).trim().replace(/^["']|["']$/g,'')]}))
+const env = Object.fromEntries(readFileSync('.env', 'utf8').split('\n')
+  .filter(l => l.includes('=') && !l.trim().startsWith('#'))
+  .map((l) => {
+    const i = l.indexOf('=')
+    return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^["']|["']$/g, '')]
+  }))
 
 const BASE = process.env.APP_URL || 'http://localhost:3216'
 const EMAIL = 'integration-probe@hozza-cloud.test'
 const PASSWORD = 'Pr0be-' + Math.random().toString(36).slice(2) + '!Aa'
 
-const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth:{persistSession:false} })
+const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } })
 
-let pass=0, fail=0
-const check=(l,ok,x='')=>{console.log(`  ${ok?'\x1b[32mok  \x1b[0m':'\x1b[31mFAIL\x1b[0m'} ${l}${x?'  '+x:''}`);ok?pass++:fail++}
+let pass = 0
+let fail = 0
+
+const check = (label, ok, extra = '') => {
+  const mark = ok ? '\x1b[32mok  \x1b[0m' : '\x1b[31mFAIL\x1b[0m'
+  console.log(`  ${mark} ${label}${extra ? '  ' + extra : ''}`)
+  if (ok) pass++
+  else fail++
+}
 
 // clean any leftover from a previous run
-const { data:{ users } } = await admin.auth.admin.listUsers()
-for (const u of users) if (u.email===EMAIL) await admin.auth.admin.deleteUser(u.id)
+const { data: { users } } = await admin.auth.admin.listUsers()
+for (const u of users) if (u.email === EMAIL) await admin.auth.admin.deleteUser(u.id)
 
-const { data:created, error:cErr } = await admin.auth.admin.createUser({
+const { data: created, error: cErr } = await admin.auth.admin.createUser({
   email: EMAIL, password: PASSWORD, email_confirm: true,
   user_metadata: { full_name: 'Integration Probe' },
 })
-if (cErr) { console.error('could not create test user:', cErr.message); process.exit(1) }
+if (cErr) {
+  console.error('could not create test user:', cErr.message)
+  process.exit(1)
+}
 check('test user created (auth trigger should make profile + root folder)', !!created.user)
 
 // Let @supabase/ssr serialise the session exactly as the app expects
 const jar = new Map()
 const ssr = createServerClient(env.SUPABASE_URL, env.SUPABASE_KEY, {
   cookies: {
-    getAll: () => [...jar].map(([name,value])=>({name,value})),
-    setAll: (cs) => cs.forEach(c => jar.set(c.name, c.value)),
+    getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+    setAll: cs => cs.forEach(c => jar.set(c.name, c.value)),
   },
 })
-const { error:sErr } = await ssr.auth.signInWithPassword({ email:EMAIL, password:PASSWORD })
-if (sErr) { console.error('sign-in failed:', sErr.message); process.exit(1) }
-const cookie = [...jar].map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('; ')
-check('session cookie minted', jar.size>0, `${jar.size} cookie(s)`)
+const { error: sErr } = await ssr.auth.signInWithPassword({ email: EMAIL, password: PASSWORD })
+if (sErr) {
+  console.error('sign-in failed:', sErr.message)
+  process.exit(1)
+}
+const cookie = [...jar].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ')
+check('session cookie minted', jar.size > 0, `${jar.size} cookie(s)`)
 
-const api = async (path, opts={}) => {
-  const r = await fetch(BASE+path, { redirect:'manual', ...opts,
-    headers:{ cookie, 'content-type':'application/json', ...(opts.headers||{}) } })
-  let body=null
-  const ct=r.headers.get('content-type')||''
-  if (ct.includes('json')) body = await r.json().catch(()=>null)
-  return { status:r.status, body, headers:r.headers }
+const api = async (path, opts = {}) => {
+  const r = await fetch(BASE + path, { redirect: 'manual', ...opts,
+    headers: { cookie, 'content-type': 'application/json', ...(opts.headers || {}) } })
+  let body = null
+  const ct = r.headers.get('content-type') || ''
+  if (ct.includes('json')) body = await r.json().catch(() => null)
+  return { status: r.status, body, headers: r.headers }
 }
 
 // ── the actual flow ─────────────────────────────────────────────────────────
 let r = await api('/api/folders/root')
-check('GET /api/folders/root', r.status===200, `HTTP ${r.status} ${r.body?.message??''}`)
-check('root folder auto-created by the auth trigger', r.body?.folder?.name==='My Drive', r.body?.folder?.name)
-check('caller is owner of own root', r.body?.permission==='owner', r.body?.permission)
+check('GET /api/folders/root', r.status === 200, `HTTP ${r.status} ${r.body?.message ?? ''}`)
+check('root folder auto-created by the auth trigger', r.body?.folder?.name === 'My Drive', r.body?.folder?.name)
+check('caller is owner of own root', r.body?.permission === 'owner', r.body?.permission)
 const rootId = r.body?.folder?.id
 
-r = await api('/api/folders', { method:'POST', body: JSON.stringify({ parentId: rootId, name:'Photos' }) })
-check('POST /api/folders creates a subfolder', r.status===200, `HTTP ${r.status} ${r.body?.message??''}`)
+r = await api('/api/folders', { method: 'POST', body: JSON.stringify({ parentId: rootId, name: 'Photos' }) })
+check('POST /api/folders creates a subfolder', r.status === 200, `HTTP ${r.status} ${r.body?.message ?? ''}`)
 const photosId = r.body?.id
 
-r = await api('/api/folders', { method:'POST', body: JSON.stringify({ parentId: rootId, name:'photos' }) })
-check('duplicate name (case-insensitive) rejected 409', r.status===409, `HTTP ${r.status} — ${r.body?.message??''}`)
+r = await api('/api/folders', { method: 'POST', body: JSON.stringify({ parentId: rootId, name: 'photos' }) })
+check('duplicate name (case-insensitive) rejected 409', r.status === 409, `HTTP ${r.status} — ${r.body?.message ?? ''}`)
 
 // upload: init -> PUT to R2 -> complete
 const png = Buffer.from(
- 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGP8//8/AzpgYkAD'+
- 'IyOaAAAY7QMFdSpLQwAAAABJRU5ErkJggg==','base64')
-r = await api(`/api/folders/${photosId}/uploads`, { method:'POST',
-  body: JSON.stringify({ name:'probe.png', sizeBytes: png.length, mimeType:'image/png' }) })
-check('POST uploads returns a presigned ticket', r.status===200 && !!r.body?.uploadUrl,
-  `HTTP ${r.status} ${r.body?.message??''}`)
-const { fileId, uploadUrl, headers:putHeaders } = r.body ?? {}
+  'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGP8//8/AzpgYkAD'
+  + 'IyOaAAAY7QMFdSpLQwAAAABJRU5ErkJggg==', 'base64')
+r = await api(`/api/folders/${photosId}/uploads`, { method: 'POST',
+  body: JSON.stringify({ name: 'probe.png', sizeBytes: png.length, mimeType: 'image/png' }) })
+check('POST uploads returns a presigned ticket', r.status === 200 && !!r.body?.uploadUrl,
+  `HTTP ${r.status} ${r.body?.message ?? ''}`)
+const { fileId, uploadUrl, headers: putHeaders } = r.body ?? {}
 
 if (uploadUrl) {
-  const put = await fetch(uploadUrl, { method:'PUT', body:png, headers:putHeaders })
+  const put = await fetch(uploadUrl, { method: 'PUT', body: png, headers: putHeaders })
   check('PUT bytes straight to R2', put.ok, `HTTP ${put.status}`)
 
   // completing before the object exists must fail — the size/HEAD verification
-  const bogus = await api(`/api/folders/${photosId}/uploads`, { method:'POST',
-    body: JSON.stringify({ name:'ghost.png', sizeBytes: 999, mimeType:'image/png' }) })
-  const gr = await api(`/api/files/${bogus.body.fileId}/complete`, { method:'POST', body:'{}' })
-  check('complete without an uploaded object is refused', gr.status===409,
-    `HTTP ${gr.status} — ${gr.body?.message??''}`)
+  const bogus = await api(`/api/folders/${photosId}/uploads`, { method: 'POST',
+    body: JSON.stringify({ name: 'ghost.png', sizeBytes: 999, mimeType: 'image/png' }) })
+  const gr = await api(`/api/files/${bogus.body.fileId}/complete`, { method: 'POST', body: '{}' })
+  check('complete without an uploaded object is refused', gr.status === 409,
+    `HTTP ${gr.status} — ${gr.body?.message ?? ''}`)
 
-  r = await api(`/api/files/${fileId}/complete`, { method:'POST',
-    body: JSON.stringify({ width:4, height:4, hasPreview:false }) })
-  check('POST complete marks the file ready', r.status===200 && r.body?.status==='ready',
+  r = await api(`/api/files/${fileId}/complete`, { method: 'POST',
+    body: JSON.stringify({ width: 4, height: 4, hasPreview: false }) })
+  check('POST complete marks the file ready', r.status === 200 && r.body?.status === 'ready',
     `HTTP ${r.status} status=${r.body?.status}`)
 }
 
 r = await api(`/api/folders/${photosId}`)
-check('listing shows the uploaded file', r.body?.files?.some(f=>f.name==='probe.png'),
-  `${r.body?.files?.length??0} file(s)`)
-check('breadcrumbs resolve', Array.isArray(r.body?.breadcrumbs) && r.body.breadcrumbs.length>=1,
-  JSON.stringify(r.body?.breadcrumbs?.map(b=>b.name)))
+check('listing shows the uploaded file', r.body?.files?.some(f => f.name === 'probe.png'),
+  `${r.body?.files?.length ?? 0} file(s)`)
+check('breadcrumbs resolve', Array.isArray(r.body?.breadcrumbs) && r.body.breadcrumbs.length >= 1,
+  JSON.stringify(r.body?.breadcrumbs?.map(b => b.name)))
 
 r = await api(`/api/files/${fileId}/url?variant=original`)
-check('GET file url 302s to a presigned R2 URL', r.status===302 &&
-  /r2\.cloudflarestorage\.com/.test(r.headers.get('location')||''), `HTTP ${r.status}`)
+check('GET file url 302s to a presigned R2 URL', r.status === 302
+&& /r2\.cloudflarestorage\.com/.test(r.headers.get('location') || ''), `HTTP ${r.status}`)
 const loc = r.headers.get('location')
 if (loc) {
   const dl = await fetch(loc)
   const bytes = Buffer.from(await dl.arrayBuffer())
   check('downloaded bytes match what was uploaded', bytes.equals(png), `${bytes.length}b vs ${png.length}b`)
-} else check('downloaded bytes match what was uploaded', false, 'no redirect location')
+}
+else check('downloaded bytes match what was uploaded', false, 'no redirect location')
 
 r = await api(`/api/files/${fileId}/url?variant=thumb`)
-check('thumb 404s when no preview was made', r.status===404, `HTTP ${r.status}`)
+check('thumb 404s when no preview was made', r.status === 404, `HTTP ${r.status}`)
 
 r = await api('/api/icons')
 check('GET /api/icons returns the rule set',
   !!r.body?.rules?.mime_prefix?.image, r.body?.rules?.mime_prefix?.image)
 
-r = await api(`/api/files/${fileId}`, { method:'PATCH', body: JSON.stringify({ name:'renamed.png' }) })
-check('PATCH renames the file', r.status===200 && r.body?.name==='renamed.png', `HTTP ${r.status}`)
+r = await api(`/api/files/${fileId}`, { method: 'PATCH', body: JSON.stringify({ name: 'renamed.png' }) })
+check('PATCH renames the file', r.status === 200 && r.body?.name === 'renamed.png', `HTTP ${r.status}`)
 
-r = await api(`/api/files/${fileId}`, { method:'DELETE' })
-check('DELETE soft-deletes the file', r.status===200, `HTTP ${r.status}`)
+r = await api(`/api/files/${fileId}`, { method: 'DELETE' })
+check('DELETE soft-deletes the file', r.status === 200, `HTTP ${r.status}`)
 r = await api(`/api/folders/${photosId}`)
 check('deleted file no longer listed',
   !r.body?.files?.some(f => f.id === fileId),
@@ -137,8 +154,54 @@ check('the failed upload is marked failed, not ready',
   r.body?.files?.every(f => f.status !== 'ready' || f.id === fileId),
   r.body?.files?.map(f => `${f.name}=${f.status}`).join(', '))
 
-r = await api(`/api/folders/${rootId}`, { method:'DELETE' })
-check('root folder cannot be deleted', r.status===400, `HTTP ${r.status} — ${r.body?.message??''}`)
+r = await api(`/api/folders/${rootId}`, { method: 'DELETE' })
+check('root folder cannot be deleted', r.status === 400, `HTTP ${r.status} — ${r.body?.message ?? ''}`)
+
+// ── folder sizes ────────────────────────────────────────────────────────────
+// Build Photos/Nested and put a file in the child, so the parent's reported
+// size has to include a descendant rather than just its own direct children.
+const nestedRes = await api('/api/folders', {
+  method: 'POST',
+  body: JSON.stringify({ parentId: photosId, name: 'Nested' }),
+})
+const nestedId = nestedRes.body?.id
+
+const deep = await api(`/api/folders/${nestedId}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ name: 'deep.png', sizeBytes: png.length, mimeType: 'image/png' }),
+})
+await fetch(deep.body.uploadUrl, { method: 'PUT', body: png, headers: deep.body.headers })
+await api(`/api/files/${deep.body.fileId}/complete`, { method: 'POST', body: '{}' })
+
+r = await api(`/api/folders/${photosId}`)
+const nestedRow = r.body?.folders?.find(f => f.id === nestedId)
+check('subfolder reports its own size', nestedRow?.size_bytes === png.length,
+  `${nestedRow?.size_bytes} vs ${png.length}`)
+check('subfolder reports its file count', nestedRow?.file_count === 1, `${nestedRow?.file_count}`)
+
+// Add one file directly in Photos, so its total must be direct + descendant
+// rather than either one alone.
+const direct = await api(`/api/folders/${photosId}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ name: 'direct.png', sizeBytes: png.length, mimeType: 'image/png' }),
+})
+await fetch(direct.body.uploadUrl, { method: 'PUT', body: png, headers: direct.body.headers })
+await api(`/api/files/${direct.body.fileId}/complete`, { method: 'POST', body: '{}' })
+
+r = await api(`/api/folders/${rootId}`)
+const photosRow = r.body?.folders?.find(f => f.id === photosId)
+// Photos now holds direct.png plus Nested/deep.png. It also still holds
+// ghost.png (status 'failed') and the soft-deleted renamed.png — neither of
+// which has bytes in R2, so neither may be counted.
+check('folder size sums direct files and descendants',
+  photosRow?.size_bytes === png.length * 2,
+  `${photosRow?.size_bytes} vs expected ${png.length * 2}`)
+check('failed and soft-deleted files are excluded from folder size',
+  photosRow?.file_count === 2, `counted ${photosRow?.file_count}, expected 2`)
+
+r = await api(`/api/folders/${nestedId}`)
+check('folder reports its own total', r.body?.folder?.sizeBytes === png.length,
+  `${r.body?.folder?.sizeBytes}`)
 
 // ── SSR page render ─────────────────────────────────────────────────────────
 // The API checks above all talk to /api/* directly. They cannot catch a page
@@ -159,6 +222,64 @@ const nestedHtml = await nested.text()
 check('nested folder page renders', nested.status === 200 && !/Server Error/.test(nestedHtml),
   `HTTP ${nested.status}`)
 
+// ── list view + sorting ─────────────────────────────────────────────────────
+// Seed a few names that expose naive string sorting: "b 10" must come after
+// "b 9", not before it.
+for (const n of ['b 9.txt', 'b 10.txt', 'A first.txt']) {
+  const t = await api(`/api/folders/${photosId}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: n, sizeBytes: png.length, mimeType: 'image/png' }),
+  })
+  if (t.body?.uploadUrl) {
+    await fetch(t.body.uploadUrl, { method: 'PUT', body: png, headers: t.body.headers })
+    await api(`/api/files/${t.body.fileId}/complete`, { method: 'POST', body: '{}' })
+  }
+}
+
+const gridPage = await fetch(`${BASE}/drive/${photosId}`, {
+  headers: { cookie: `${cookie}; drive-view=grid` },
+})
+const gridHtml = await gridPage.text()
+// Match on rendered class ATTRIBUTES, not bare substrings: Vue inlines the
+// scoped <style> block into the SSR HTML, so a plain /list-head/ test matches
+// the stylesheet in both views and silently passes.
+const hasCards = h => /class="[^"]*\bcard\b[^"]*"/.test(h)
+const hasListHead = h => /class="[^"]*\blist-head\b[^"]*"/.test(h)
+
+check('grid view renders cards and no list header',
+  hasCards(gridHtml) && !hasListHead(gridHtml),
+  `cards=${hasCards(gridHtml)} listHead=${hasListHead(gridHtml)}`)
+
+const listPage = await fetch(`${BASE}/drive/${photosId}`, {
+  headers: { cookie: `${cookie}; drive-view=list` },
+})
+const listHtml = await listPage.text()
+check('list view renders a list header and no cards',
+  hasListHead(listHtml) && !hasCards(listHtml),
+  `cards=${hasCards(listHtml)} listHead=${hasListHead(listHtml)}`)
+for (const col of ['Type', 'Size', 'Created', 'Modified']) {
+  check(`list header has ${col} column`, new RegExp(`>${col}<`).test(listHtml))
+}
+check('list shows a human file type, not a raw mime',
+  /PNG image/.test(listHtml), (listHtml.match(/PNG [a-z]+/) || ['not found'])[0])
+
+// natural sort: the order the names appear in the HTML is the rendered order
+const order = [...listHtml.matchAll(/(A first\.txt|b 9\.txt|b 10\.txt)/g)].map(m => m[1])
+const firstSeen = order.filter((v, i) => order.indexOf(v) === i)
+check('names sort naturally (b 9 before b 10)',
+  firstSeen.indexOf('b 9.txt') < firstSeen.indexOf('b 10.txt'), firstSeen.join(' < '))
+check('sort is case-insensitive (A first before b 9)',
+  firstSeen.indexOf('A first.txt') < firstSeen.indexOf('b 9.txt'), firstSeen.join(' < '))
+
+const descPage = await fetch(`${BASE}/drive/${photosId}`, {
+  headers: { cookie: `${cookie}; drive-view=list; drive-dir=desc` },
+})
+const descHtml = await descPage.text()
+const dOrder = [...descHtml.matchAll(/(A first\.txt|b 9\.txt|b 10\.txt)/g)].map(m => m[1])
+const dFirst = dOrder.filter((v, i) => dOrder.indexOf(v) === i)
+check('descending reverses the order', dFirst.indexOf('b 10.txt') < dFirst.indexOf('A first.txt'),
+  dFirst.join(' < '))
+
 // ── cleanup ─────────────────────────────────────────────────────────────────
 // Deleting the auth user cascades to their profile, folders and file rows.
 // R2 objects are NOT cascaded — soft delete deliberately leaves them for the
@@ -168,7 +289,7 @@ await admin.auth.admin.deleteUser(created.user.id)
 const s3 = new S3Client({ region: 'auto',
   endpoint: `https://${env.NUXT_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   credentials: { accessKeyId: env.NUXT_R2_ACCESS_KEY_ID,
-                 secretAccessKey: env.NUXT_R2_SECRET_ACCESS_KEY } })
+    secretAccessKey: env.NUXT_R2_SECRET_ACCESS_KEY } })
 const listed = await s3.send(new ListObjectsV2Command({ Bucket: env.NUXT_R2_BUCKET }))
 const mine = (listed.Contents ?? []).filter(o => o.Key?.startsWith('files/'))
 if (mine.length) {
@@ -177,4 +298,4 @@ if (mine.length) {
   console.log(`  \x1b[2mcleaned ${mine.length} R2 object(s)\x1b[0m`)
 }
 console.log(`\n  ${pass} passed, ${fail} failed`)
-process.exit(fail?1:0)
+process.exit(fail ? 1 : 0)

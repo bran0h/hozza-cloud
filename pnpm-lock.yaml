@@ -23,6 +23,9 @@ importers:
       '@nuxtjs/supabase':
         specifier: ^2.0.10
         version: 2.0.10
+      '@supabase/supabase-js':
+        specifier: ^2.112.3
+        version: 2.112.3
       naive-ui:
         specifier: ^2.45.2
         version: 2.45.2(vue@3.5.41)
@@ -39,6 +42,9 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@supabase/ssr':
+        specifier: ^0.12.4
+        version: 0.12.4(@supabase/supabase-js@2.112.3)
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1

@@ -3,9 +3,9 @@
 Self-hosted file cloud: Nuxt 4 + Naive UI, Cloudflare R2 for objects, Supabase
 (Postgres + Google SSO) for identity and metadata.
 
-See [PLAN.md](./PLAN.md) for the full design. **Phases 0–2 are done** — auth,
-the SSR/UI foundation, the database schema with RLS, and the R2 upload/download
-pipeline.
+See [PLAN.md](./PLAN.md) for the full design. **Phases 0–4 are done** — auth,
+the SSR/UI foundation, the database schema with RLS, the R2 upload/download
+pipeline, the folder browser, and client-generated previews.
 
 ## Setup
 
@@ -58,6 +58,10 @@ Add your production origin to `r2-cors.json` before deploying.
 pnpm dev            # http://localhost:3000
 ```
 
+`pnpm dev` and `pnpm build` read `.env` automatically. The **built** server does
+not, which is why `pnpm start` is `node --env-file-if-exists=.env …` — in real
+deployments the platform supplies the environment instead.
+
 ## Migrations
 
 An Adonis-style runner over Kysely. `rollback` reverses the last *batch*, not
@@ -79,6 +83,17 @@ or session pooler — a transaction pooler will not hold it, and two concurrent
 deploys could interleave DDL.
 
 ## Tests
+
+`test/integration.mjs` drives the whole stack against a **real** Supabase project
+and R2 bucket: it creates a throwaway user, mints a genuine session cookie, then
+exercises folder CRUD, the presign → PUT → complete handshake, downloads, rename
+and soft delete. It deletes the user and its R2 objects afterwards.
+
+```bash
+pnpm build
+pnpm start &        # the built server needs .env in its environment
+pnpm test:e2e
+```
 
 `database/tests/rls.sql` is a regression suite for the RLS policies. RLS bugs are
 silent — a too-permissive policy leaks rows and nothing errors — so run it after

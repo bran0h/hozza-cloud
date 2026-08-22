@@ -13,13 +13,16 @@
     "db:rollback": "tsx --env-file-if-exists=.env database/cli.ts migration:rollback",
     "db:status": "tsx --env-file-if-exists=.env database/cli.ts migration:status",
     "db:fresh": "tsx --env-file-if-exists=.env database/cli.ts migration:fresh",
-    "db:seed": "tsx --env-file-if-exists=.env database/cli.ts db:seed"
+    "db:seed": "tsx --env-file-if-exists=.env database/cli.ts db:seed",
+    "start": "node --env-file-if-exists=.env .output/server/index.mjs",
+    "test:e2e": "node --env-file-if-exists=.env test/integration.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1116.0",
     "@aws-sdk/s3-request-presigner": "^3.1116.0",
     "@css-render/vue3-ssr": "^0.15.14",
     "@nuxtjs/supabase": "^2.0.10",
+    "@supabase/supabase-js": "^2.112.3",
     "naive-ui": "^2.45.2",
     "nuxt": "^4.5.2",
     "vue": "^3.5.41",
@@ -27,6 +30,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@supabase/ssr": "^0.12.4",
     "@types/pg": "^8.23.1",
     "kysely": "^0.29.5",
     "pg": "^8.23.0",

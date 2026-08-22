@@ -1,0 +1,36 @@
+/**
+ * Soft delete. The nightly purge task reclaims R2 objects after the retention
+ * window, which is also what makes an undo possible.
+ *
+ * Children are not stamped individually: `folders_select` hides anything whose
+ * ancestor chain is deleted only if we cascade, so we stamp the subtree via the
+ * ancestor index — cheap because of the GIN index on ancestor_ids.
+ */
+export default defineEventHandler(async (event) => {
+  await requireUser(event)
+  const folderId = getRouterParam(event, 'id')!
+
+  const perm = await folderPermission(event, folderId)
+  if (perm !== 'owner') throw createError({ statusCode: 404, message: 'Folder not found' })
+
+  const db = adminDb(event)
+  const { data: folder } = await db
+    .from('folders').select('id, parent_id').eq('id', folderId).is('deleted_at', null).single()
+  if (!folder) throw createError({ statusCode: 404, message: 'Folder not found' })
+  if (folder.parent_id === null) {
+    throw createError({ statusCode: 400, message: 'The root folder cannot be deleted' })
+  }
+
+  const now = new Date().toISOString()
+
+  const { data: subtree } = await db
+    .from('folders').select('id').contains('ancestor_ids', [folderId]).is('deleted_at', null)
+  const ids = [folderId, ...(subtree ?? []).map((r: any) => r.id)]
+
+  await db.from('files').update({ deleted_at: now }).in('folder_id', ids).is('deleted_at', null)
+  const { error } = await db.from('folders').update({ deleted_at: now }).in('id', ids)
+  if (error) throw createError({ statusCode: 500, message: error.message })
+
+  await audit(event, 'folder.delete', 'folder', folderId, { descendants: ids.length - 1 })
+  return { ok: true, deletedFolders: ids.length }
+})

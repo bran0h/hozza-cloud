@@ -807,6 +807,93 @@ check('owner sees the share count', typeof r.body?.shareCount === 'number', `${r
 r = await api('/api/files/00000000-0000-4000-8000-000000000000/details')
 check('details 404 for an unknown id', r.status === 404, `HTTP ${r.status}`)
 
+// ── folder upload (directory tree) ──────────────────────────────────────────
+const treeRoot = (
+  await api('/api/folders', {
+    method: 'POST',
+    body: JSON.stringify({ parentId: rootId, name: 'TreeTarget' }),
+  })
+).body
+
+r = await api(`/api/folders/${treeRoot.id}/tree`, {
+  method: 'POST',
+  body: JSON.stringify({ paths: ['Photos', 'Photos/2026', 'Photos/2026/Summer', 'Docs'] }),
+})
+check('creates a whole directory tree in one call', r.status === 200, `HTTP ${r.status}`)
+check(
+  'returns an id for every path',
+  ['Photos', 'Photos/2026', 'Photos/2026/Summer', 'Docs'].every((p) => r.body?.[p]),
+  Object.keys(r.body ?? {}).join(', '),
+)
+const tree = r.body
+
+// nesting must be real, not four folders at the top level
+let treeDeep = await api(`/api/folders/${tree['Photos/2026/Summer']}`)
+check(
+  'the deepest folder is actually nested three levels down',
+  treeDeep.body?.breadcrumbs?.length === 4,
+  treeDeep.body?.breadcrumbs?.map((b) => b.name).join('/'),
+)
+
+// re-running merges instead of duplicating
+r = await api(`/api/folders/${treeRoot.id}/tree`, {
+  method: 'POST',
+  body: JSON.stringify({ paths: ['Photos/2026'] }),
+})
+check(
+  're-uploading the same tree reuses the folders',
+  r.body?.['Photos/2026'] === tree['Photos/2026'],
+  'same id returned',
+)
+const listed = await api(`/api/folders/${treeRoot.id}`)
+check(
+  'and does not create a duplicate',
+  listed.body?.folders?.filter((f) => f.name === 'Photos').length === 1,
+  `${listed.body?.folders?.filter((f) => f.name === 'Photos').length} "Photos" folder(s)`,
+)
+
+// path traversal must not escape the target
+r = await api(`/api/folders/${treeRoot.id}/tree`, {
+  method: 'POST',
+  body: JSON.stringify({ paths: ['../../escaped', 'a/../../b'] }),
+})
+const escaped = await api(`/api/folders/${rootId}`)
+check(
+  'a ../ path cannot escape the target folder',
+  !escaped.body?.folders?.some((f) => f.name === 'escaped'),
+  Object.keys(r.body ?? {}).join(', ') || '(nothing created)',
+)
+// Absence at the root is only half the claim — confirm the segments were
+// neutralised into the target rather than landing somewhere unexpected.
+const contained = await api(`/api/folders/${treeRoot.id}`)
+check(
+  'the ../ segments are flattened into the target instead',
+  contained.body?.folders?.some((f) => f.name === 'escaped'),
+  contained.body?.folders?.map((f) => f.name).join(', '),
+)
+
+r = await api(`/api/folders/${treeRoot.id}/tree`, {
+  method: 'POST',
+  body: JSON.stringify({ paths: [] }),
+})
+check('an empty path list is rejected', r.status === 400, `HTTP ${r.status}`)
+
+// upload into a created subfolder, the way the client does
+const nestedTarget = tree['Photos/2026/Summer']
+const tup = await api(`/api/folders/${nestedTarget}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({ name: 'beach.png', sizeBytes: png.length, mimeType: 'image/png' }),
+})
+trackFile(tup.body?.fileId)
+await fetch(tup.body.uploadUrl, { method: 'PUT', body: png, headers: tup.body.headers })
+await api(`/api/files/${tup.body.fileId}/complete`, { method: 'POST', body: '{}' })
+treeDeep = await api(`/api/folders/${nestedTarget}`)
+check(
+  'files land in the recreated subfolder',
+  treeDeep.body?.files?.[0]?.name === 'beach.png',
+  treeDeep.body?.files?.[0]?.name,
+)
+
 // ── validation errors ───────────────────────────────────────────────────────
 // Every endpoint used a bare Zod .parse(), which throws a ZodError that Nitro
 // does not recognise — so a two-character password and a typo'd email both came

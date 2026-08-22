@@ -17,6 +17,12 @@ import {
 } from 'naive-ui'
 import { SORT_LABELS, type SortKey, sortItems } from '~/composables/useDrivePrefs'
 import type { SelectableItem } from '~/composables/useSelection'
+import {
+  directoriesIn,
+  entriesFromDrop,
+  entriesFromInput,
+  type UploadEntry,
+} from '~/utils/directoryUpload'
 import type { FileRow, FolderRow } from '~~/shared/types'
 
 const route = useRoute()
@@ -25,7 +31,7 @@ const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
 const { sortKey, sortDir, view, toggleDir, setSort } = useDrivePrefs()
-const { enqueue, items: uploads } = useUploader()
+const { enqueue, enqueueTargeted, items: uploads } = useUploader()
 
 // No id in the URL means the caller's own root; the server resolves it so the
 // client never has to know the root's id up front.
@@ -132,11 +138,17 @@ function openFile(id: string) {
 
 // ── upload ──────────────────────────────────────────────────────────────────
 const fileInput = ref<HTMLInputElement>()
+const folderInput = ref<HTMLInputElement>()
 const dragging = ref(false)
+const preparing = ref(false)
 let dragDepth = 0
 
 function pickFiles() {
   fileInput.value?.click()
+}
+
+function pickFolder() {
+  folderInput.value?.click()
 }
 
 function onPicked(e: Event) {
@@ -145,12 +157,59 @@ function onPicked(e: Event) {
   input.value = ''
 }
 
-function onDrop(e: DragEvent) {
+function onFolderPicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  if (input.files?.length) void startUpload(entriesFromInput(input.files))
+  input.value = ''
+}
+
+async function onDrop(e: DragEvent) {
   dragDepth = 0
   dragging.value = false
-  if (!canWrite.value || !data.value) return
-  const files = e.dataTransfer?.files
-  if (files?.length) enqueue(files, data.value.folder.id)
+  if (!canWrite.value || !data.value || !e.dataTransfer) return
+  // Reading the dropped items is async, and the DataTransfer is neutered once
+  // the handler yields — so collect before any await that is not this one.
+  void startUpload(await entriesFromDrop(e.dataTransfer))
+}
+
+/**
+ * Recreates any directory structure the entries carry, then queues each file
+ * into the folder it belongs in.
+ */
+async function startUpload(entries: UploadEntry[]) {
+  if (!entries.length || !data.value) return
+  const target = data.value.folder.id
+  const dirs = directoriesIn(entries)
+
+  if (!dirs.length) {
+    enqueueTargeted(entries.map((en) => ({ file: en.file, folderId: target })))
+    return
+  }
+
+  preparing.value = true
+  try {
+    // One call for the whole tree — a photo library is hundreds of folders.
+    const map = await $fetch<Record<string, string>>(`/api/folders/${target}/tree`, {
+      method: 'POST',
+      body: { paths: dirs },
+    })
+
+    const targets = entries
+      .map((en) => ({ file: en.file, folderId: en.path ? map[en.path] : target }))
+      .filter((t): t is { file: File; folderId: string } => Boolean(t.folderId))
+
+    const dropped = entries.length - targets.length
+    if (dropped > 0) {
+      message.warning(`${dropped} file(s) were skipped — their folder could not be created.`)
+    }
+
+    enqueueTargeted(targets)
+    await refresh()
+  } catch (err: any) {
+    message.error(err?.data?.message ?? 'Could not create the folder structure')
+  } finally {
+    preparing.value = false
+  }
 }
 
 // dragenter/dragleave fire for every child element, so count depth rather than
@@ -245,6 +304,7 @@ const menuOptions = computed<DropdownOption[]>(() => {
       ...(canWrite.value
         ? [
             { label: 'Upload files', key: 'upload' },
+            { label: 'Upload folder', key: 'upload-folder' },
             { label: 'New folder', key: 'new-folder' },
           ]
         : []),
@@ -323,6 +383,9 @@ function onMenuSelect(key: string) {
       break
     case 'upload':
       pickFiles()
+      break
+    case 'upload-folder':
+      pickFolder()
       break
     case 'new-folder':
       showNewFolder.value = true
@@ -616,10 +679,21 @@ function confirmDelete() {
     </template>
 
     <div v-if="dragging" class="dropzone">
-      <span>Drop to upload</span>
+      <span>Drop files or folders to upload</span>
     </div>
 
     <input ref="fileInput" type="file" multiple hidden @change="onPicked" >
+    <!-- webkitdirectory is non-standard but universally supported, and the only
+         way to let someone pick a directory rather than files. -->
+    <input
+      ref="folderInput"
+      type="file"
+      multiple
+      webkitdirectory
+      directory
+      hidden
+      @change="onFolderPicked"
+    >
 
     <BrowserNewFolderModal
       v-if="data"

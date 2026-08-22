@@ -27,8 +27,23 @@ export function useUploader() {
   )
   const isUploading = computed(() => active.value.length > 0)
 
+  /** Every file into the same folder — the plain case. */
   function enqueue(files: File[] | FileList, folderId: string, opts: { shareToken?: string } = {}) {
-    const added: UploadItem[] = Array.from(files).map((file) => ({
+    return enqueueTargeted(
+      Array.from(files).map((file) => ({ file, folderId })),
+      opts,
+    )
+  }
+
+  /**
+   * Files with individual destinations, for a folder upload where each file
+   * belongs to a different directory in the recreated tree.
+   */
+  function enqueueTargeted(
+    targets: Array<{ file: File; folderId: string }>,
+    opts: { shareToken?: string } = {},
+  ) {
+    const added: UploadItem[] = targets.map(({ file, folderId }) => ({
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       file,
       folderId,
@@ -172,5 +187,5 @@ export function useUploader() {
     )
   }
 
-  return { items, active, isUploading, enqueue, cancel, clearFinished }
+  return { items, active, isUploading, enqueue, enqueueTargeted, cancel, clearFinished }
 }

@@ -139,6 +139,18 @@ full-drive read.
 
 Password gates are scoped per share: unlocking one link does not unlock another.
 
+## Navigation feedback
+
+Pages `await useFetch(...)` in setup, so Nuxt's Suspense keeps the current page
+on screen until the next one's data arrives. That avoids a blank flash, but with
+no other signal a folder change looks like the app has frozen.
+
+`NavigationProgress` drives naive-ui's top bar from Nuxt's `page:start` /
+`page:finish` hooks, and the drive page drives the same bar from its own
+`pending` so refreshes after an upload or delete are covered too. Content dims
+rather than being replaced, after a short delay so a fast response never
+flickers.
+
 ## Toolbar and menus
 
 The toolbar holds only what applies to the folder you are in: the grid/list

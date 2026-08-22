@@ -13,6 +13,7 @@ import {
   NSpace,
   NSpin,
   NText,
+  NTooltip,
   useDialog,
   useMessage,
 } from 'naive-ui'
@@ -557,21 +558,32 @@ function confirmDelete() {
           </NBreadcrumbItem>
         </NBreadcrumb>
 
-        <NSpace size="small" align="center" class="actions">
+        <NSpace :size="10" align="center" class="actions">
           <!-- Touch has no right-click, so the background menu (sort, view,
                share this folder) needs a control of its own. -->
-          <NButton
-            size="small"
-            quaternary
-            aria-label="Folder actions"
-            @click="openContextMenu($event, undefined, 'toolbar')"
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-              <circle cx="8" cy="3" r="1.5" />
-              <circle cx="8" cy="8" r="1.5" />
-              <circle cx="8" cy="13" r="1.5" />
-            </svg>
-          </NButton>
+          <NTooltip :delay="400">
+            <template #trigger>
+              <NButton
+                size="small"
+                quaternary
+                aria-label="Folder actions"
+                @click="openContextMenu($event, undefined, 'toolbar')"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle cx="8" cy="3" r="1.5" />
+                  <circle cx="8" cy="8" r="1.5" />
+                  <circle cx="8" cy="13" r="1.5" />
+                </svg>
+              </NButton>
+            </template>
+            Folder actions
+          </NTooltip>
 
           <NButtonGroup size="small">
             <NButton
@@ -613,21 +625,26 @@ function confirmDelete() {
             </NButton>
           </NButtonGroup>
 
-          <NButton
-            v-if="canWrite"
-            size="small"
-            aria-label="New folder"
-            @click="showNewFolder = true"
-          >
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
-              <path
-                d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
-                opacity=".35"
-              />
-              <path d="M8.75 6.5h-1.5v1.75H5.5v1.5h1.75v1.75h1.5V9.75h1.75v-1.5H8.75z" />
-            </svg>
-            <span class="btn-label">New folder</span>
-          </NButton>
+          <NTooltip v-if="canWrite" :delay="400">
+            <template #trigger>
+              <NButton size="small" aria-label="New folder" @click="showNewFolder = true">
+                <svg
+                  viewBox="0 0 16 16"
+                  width="15"
+                  height="15"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
+                    opacity=".35"
+                  />
+                  <path d="M8.75 6.5h-1.5v1.75H5.5v1.5h1.75v1.75h1.5V9.75h1.75v-1.5H8.75z" />
+                </svg>
+              </NButton>
+            </template>
+            New folder
+          </NTooltip>
 
           <NDropdown
             v-if="canWrite"
@@ -638,7 +655,13 @@ function confirmDelete() {
             ]"
             @select="(k: string) => (k === 'folder' ? pickFolder() : pickFiles())"
           >
-            <NButton size="small" type="primary" :loading="preparing" aria-label="Upload">
+            <NButton
+              size="small"
+              type="primary"
+              :loading="preparing"
+              aria-label="Upload"
+              title="Upload files or a folder"
+            >
               <svg
                 v-if="!preparing"
                 viewBox="0 0 16 16"
@@ -654,7 +677,6 @@ function confirmDelete() {
                   d="M2.5 10.5v2h11v-2H15v2A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-2z"
                 />
               </svg>
-              <span class="btn-label">Upload</span>
             </NButton>
           </NDropdown>
         </NSpace>
@@ -933,7 +955,6 @@ function confirmDelete() {
 }
 .list-head {
   display: grid;
-  background: var(--n-color, #fff);
   grid-template-columns: minmax(260px, 1fr) 120px 150px 88px 160px 160px 36px;
   /* Matches ItemRow.vue — the two must stay in step. */
   min-width: 980px;
@@ -948,14 +969,6 @@ function confirmDelete() {
   border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.18));
   margin-bottom: 6px;
 }
-/* Pinned to match ItemRow's sticky name cell. */
-.col-name {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  background: var(--n-color, #fff);
-}
-
 .col-btn {
   appearance: none;
   background: none;

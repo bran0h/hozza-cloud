@@ -401,12 +401,12 @@ for (const col of ['Uploaded by', 'Created', 'Modified']) {
 }
 
 check(
-  'the filename column is pinned while the table scrolls sideways',
-  /position:\s*sticky/.test(touchHtml),
-  'sticky name cell',
+  'toolbar buttons are icon-only, with no visible text label',
+  !/<span class="btn-label"/.test(touchHtml),
+  'no text labels',
 )
 check(
-  'toolbar buttons keep an accessible name when the label is hidden',
+  'toolbar buttons keep an accessible name despite being icon-only',
   /aria-label="Upload"/.test(touchHtml) && /aria-label="New folder"/.test(touchHtml),
   'both labelled',
 )
@@ -1163,6 +1163,14 @@ const friendHtml = await friendPage.text()
 check(
   'a recipient with an empty drive still sees Shared with me',
   friendPage.status === 200 && /Shared with me/.test(friendHtml),
+  `HTTP ${friendPage.status}`,
+)
+// naive-ui throws if a tooltip's trigger slot is empty, which happens when the
+// v-if sits on the button inside it rather than on the tooltip. It only breaks
+// for users whose permissions hide that button — a non-admin, in this case.
+check(
+  'the toolbar renders for a user who cannot write',
+  friendPage.status === 200 && !/Server Error/.test(friendHtml),
   `HTTP ${friendPage.status}`,
 )
 check(

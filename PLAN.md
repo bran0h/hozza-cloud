@@ -664,6 +664,21 @@ create policy icons_write  on public.file_type_icons for all to authenticated
 create policy admin_only_select on public.admin_emails for select to authenticated using (public.is_admin());
 ```
 
+**RLS is not sufficient on its own — column-level grants do the rest.** RLS
+decides *which rows* you may touch; it cannot express "you may edit this row but
+not its `role` column". Without column grants, `update profiles set role='admin'
+where id = auth.uid()` passes every policy above. Migration `121400` revokes
+everything from `anon` and `authenticated`, then grants back precisely:
+`profiles` is updatable only on `(full_name, avatar_url)`, `files` only on
+`(name, folder_id, deleted_at)` — `size_bytes`, `status` and `owner_id` are
+server-owned, set during the presign/complete handshake that verifies the object
+actually reached R2.
+
+Do **not** enforce this with a `BEFORE UPDATE` trigger comparing `old.role` to
+`new.role`. That was tried; it also fires on the quota-accounting trigger's own
+writes to `used_bytes` and breaks every upload. Grants are declarative and
+internal `security definer` triggers bypass them cleanly.
+
 **Anonymous public shares are deliberately *not* handled by RLS.** RLS has no
 access to the share token in the URL, and threading it in via `set_config` or
 custom JWT claims is fragile. Instead `/s/{token}` is served by Nitro using the
@@ -1145,6 +1160,7 @@ Supabase over HTTPS via `supabase-js`).
 121100 create_rls_helpers           is_admin, folder_permission, resolve_file_icon
 121200 enable_rls_policies          every policy from §5.6
 121300 create_auth_user_trigger     handle_new_user on auth.users
+121400 grants                       explicit privileges; column-level UPDATE grants
 ```
 
 Splitting helpers (121100) from policies (121200) is intentional — policy
@@ -1287,8 +1303,8 @@ persistent process.
 
 | Phase | Scope | Done when |
 |---|---|---|
-| **0 — Foundation** | Naive UI (plain lib + SSR plugin, §3.2), `@nuxtjs/supabase`, Google login end-to-end, migration runner with `make/run/rollback/status`, `.env.example` | you can log in with Google and `pnpm db:status` prints an empty table |
-| **1 — Schema** | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite | both admin emails get `role = 'admin'` on first login; RLS tests green |
+| **0 — Foundation** ✅ | Naive UI (plain lib + SSR plugin, §3.2), `@nuxtjs/supabase`, Google login end-to-end, migration runner with `make/run/rollback/status`, `.env.example` | you can log in with Google and `pnpm db:status` prints an empty table |
+| **1 — Schema** ✅ | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite | both admin emails get `role = 'admin'` on first login; RLS tests green |
 | **2 — Storage** | R2 client, CORS, presign init/complete, upload queue store, download redirect | a file can be uploaded and downloaded again |
 | **3 — Browser** | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash | usable as a personal drive |
 | **4 — Previews** | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf | grid shows real thumbnails; detail loads originals |

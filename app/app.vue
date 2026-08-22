@@ -29,6 +29,7 @@ useHead({
       <NDialogProvider>
         <NNotificationProvider>
           <NMessageProvider>
+            <NavigationProgress />
             <NuxtLayout>
               <NuxtPage />
             </NuxtLayout>

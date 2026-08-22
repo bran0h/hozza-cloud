@@ -10,7 +10,7 @@ const Body = z.object({
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const fileId = getRouterParam(event, 'id')!
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   if (body.name === undefined && body.folderId === undefined) {
     throw createError({ statusCode: 400, message: 'Nothing to update' })
@@ -18,7 +18,11 @@ export default defineEventHandler(async (event) => {
 
   const db = adminDb(event)
   const { data: file } = await db
-    .from('files').select('id, folder_id, owner_id').eq('id', fileId).is('deleted_at', null).single()
+    .from('files')
+    .select('id, folder_id, owner_id')
+    .eq('id', fileId)
+    .is('deleted_at', null)
+    .single()
   if (!file) throw createError({ statusCode: 404, message: 'File not found' })
 
   // Folder owners manage everything in the folder; an upload-share member
@@ -44,8 +48,11 @@ export default defineEventHandler(async (event) => {
   if (body.folderId !== undefined) patch.folder_id = body.folderId
 
   const { data, error } = await db
-    .from('files').update(patch).eq('id', fileId)
-    .select('id, name, extension, folder_id').single()
+    .from('files')
+    .update(patch)
+    .eq('id', fileId)
+    .select('id, name, extension, folder_id')
+    .single()
 
   if (error) throw mapDbError(error)
   return data

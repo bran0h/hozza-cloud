@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import {
-  NAlert, NButton, NInput, NInputGroup,
-  NModal, NRadio, NRadioGroup, NSpace, NSpin, NTabPane, NTabs, NText, useMessage,
+  NAlert,
+  NButton,
+  NInput,
+  NInputGroup,
+  NModal,
+  NRadio,
+  NRadioGroup,
+  NSpace,
+  NSpin,
+  NTabPane,
+  NTabs,
+  NText,
+  useMessage,
 } from 'naive-ui'
 
-const props = defineProps<{ folderId: string, folderName: string }>()
+const props = defineProps<{ folderId: string; folderName: string }>()
 const show = defineModel<boolean>('show', { required: true })
 
 const message = useMessage()
@@ -24,13 +35,15 @@ const shares = ref<Share[]>([])
 const loading = ref(false)
 const busy = ref(false)
 
-const publicShare = computed(() => shares.value.find(s => s.audience === 'public') ?? null)
-const emailShares = computed(() => shares.value.filter(s => s.audience === 'email'))
+const publicShare = computed(() => shares.value.find((s) => s.audience === 'public') ?? null)
+const emailShares = computed(() => shares.value.filter((s) => s.audience === 'email'))
 
-const origin = computed(() =>
-  config.public.siteUrl || (import.meta.client ? window.location.origin : ''))
+const origin = computed(
+  () => config.public.siteUrl || (import.meta.client ? window.location.origin : ''),
+)
 const publicUrl = computed(() =>
-  publicShare.value ? `${origin.value}/s/${publicShare.value.token}` : '')
+  publicShare.value ? `${origin.value}/s/${publicShare.value.token}` : '',
+)
 
 // ── form state ──────────────────────────────────────────────────────────────
 const options = ref(emptyShareOptions())
@@ -52,11 +65,9 @@ async function load() {
         password: '',
       }
     }
-  }
-  catch (e: any) {
+  } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not load sharing settings')
-  }
-  finally {
+  } finally {
     loading.value = false
   }
 }
@@ -66,6 +77,12 @@ watch(show, (open) => {
 })
 
 async function createPublicLink() {
+  const problem = validateShareOptions(options.value)
+  if (problem) {
+    message.error(problem)
+    return
+  }
+
   busy.value = true
   try {
     await $fetch(`/api/folders/${props.folderId}/shares`, {
@@ -74,16 +91,20 @@ async function createPublicLink() {
     })
     options.value.password = ''
     await load()
-  }
-  catch (e: any) {
+  } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not create the link')
-  }
-  finally {
+  } finally {
     busy.value = false
   }
 }
 
 async function updatePublicLink() {
+  const problem = validateShareOptions(options.value)
+  if (problem) {
+    message.error(problem)
+    return
+  }
+
   if (!publicShare.value) return
   busy.value = true
   try {
@@ -94,18 +115,18 @@ async function updatePublicLink() {
         expiresAt: toSharePayload(options.value).expiresAt,
         // Omitting `password` leaves the existing one alone; null clears it.
         ...(options.value.usePassword
-          ? (options.value.password ? { password: options.value.password } : {})
+          ? options.value.password
+            ? { password: options.value.password }
+            : {}
           : { password: null }),
       },
     })
     options.value.password = ''
     await load()
     message.success('Link updated')
-  }
-  catch (e: any) {
+  } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not update the link')
-  }
-  finally {
+  } finally {
     busy.value = false
   }
 }
@@ -115,11 +136,9 @@ async function revoke(id: string) {
   try {
     await $fetch(`/api/shares/${id}`, { method: 'DELETE' })
     await load()
-  }
-  catch (e: any) {
+  } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not revoke')
-  }
-  finally {
+  } finally {
     busy.value = false
   }
 }
@@ -137,11 +156,9 @@ async function inviteEmails() {
     emails.value = []
     await load()
     message.success('Invited')
-  }
-  catch (e: any) {
+  } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not invite')
-  }
-  finally {
+  } finally {
     busy.value = false
   }
 }
@@ -150,8 +167,7 @@ async function copyLink() {
   try {
     await navigator.clipboard.writeText(publicUrl.value)
     message.success('Link copied')
-  }
-  catch {
+  } catch {
     message.error('Could not copy — select the link and copy it manually')
   }
 }
@@ -165,53 +181,30 @@ async function copyLink() {
     :title="`Share “${folderName}”`"
   >
     <NSpin :show="loading">
-      <NTabs
-        type="line"
-        animated
-      >
+      <NTabs type="line" animated>
         <!-- ── public link ───────────────────────────────────────────── -->
-        <NTabPane
-          name="link"
-          tab="Share link"
-        >
-          <NSpace
-            vertical
-            size="large"
-          >
+        <NTabPane name="link" tab="Share link">
+          <NSpace vertical size="large">
             <template v-if="publicShare">
               <NInputGroup>
-                <NInput
-                  :value="publicUrl"
-                  readonly
-                />
-                <NButton
-                  type="primary"
-                  @click="copyLink"
-                >
-                  Copy
-                </NButton>
+                <NInput :value="publicUrl" readonly />
+                <NButton type="primary" @click="copyLink"> Copy </NButton>
               </NInputGroup>
-              <NAlert
-                v-if="publicShare.hasPassword"
-                type="info"
-                :bordered="false"
-              >
+              <NAlert v-if="publicShare.hasPassword" type="info" :bordered="false">
                 This link asks for a password before showing anything.
               </NAlert>
             </template>
-            <NText
-              v-else
-              depth="3"
-              style="font-size: 13px"
-            >
+            <NText v-else depth="3" style="font-size: 13px">
               Anyone with the link will be able to open this folder.
             </NText>
 
             <ShareOptionsFields
               v-model="options"
-              :password-placeholder="publicShare?.hasPassword
-                ? 'Leave blank to keep the current password'
-                : 'Choose a password'"
+              :password-placeholder="
+                publicShare?.hasPassword
+                  ? 'Leave blank to keep the current password'
+                  : 'Choose a password'
+              "
             />
 
             <NSpace justify="space-between">
@@ -237,27 +230,14 @@ async function copyLink() {
         </NTabPane>
 
         <!-- ── people ────────────────────────────────────────────────── -->
-        <NTabPane
-          name="people"
-          tab="Share by email"
-        >
-          <NSpace
-            vertical
-            size="large"
-          >
-            <ShareEmailInvites
-              ref="emailInvites"
-              v-model="emails"
-            />
+        <NTabPane name="people" tab="Share by email">
+          <NSpace vertical size="large">
+            <ShareEmailInvites ref="emailInvites" v-model="emails" />
 
             <NRadioGroup v-model:value="emailPermission">
               <NSpace size="small">
-                <NRadio value="read">
-                  View
-                </NRadio>
-                <NRadio value="upload">
-                  View and upload
-                </NRadio>
+                <NRadio value="read"> View </NRadio>
+                <NRadio value="upload"> View and upload </NRadio>
               </NSpace>
             </NRadioGroup>
 
@@ -271,30 +251,14 @@ async function copyLink() {
             </NButton>
 
             <div v-if="emailShares.length">
-              <NText
-                depth="3"
-                class="lbl"
-              >
-                Shared with
-              </NText>
+              <NText depth="3" class="lbl"> Shared with </NText>
               <ul class="people">
-                <li
-                  v-for="s in emailShares"
-                  :key="s.id"
-                >
+                <li v-for="s in emailShares" :key="s.id">
                   <span class="who">{{ s.email }}</span>
-                  <NText
-                    depth="3"
-                    style="font-size: 12px"
-                  >
+                  <NText depth="3" style="font-size: 12px">
                     {{ s.permission === 'upload' ? 'can upload' : 'can view' }}
                   </NText>
-                  <NButton
-                    text
-                    size="tiny"
-                    :disabled="busy"
-                    @click="revoke(s.id)"
-                  >
+                  <NButton text size="tiny" :disabled="busy" @click="revoke(s.id)">
                     Remove
                   </NButton>
                 </li>
@@ -308,8 +272,29 @@ async function copyLink() {
 </template>
 
 <style scoped>
-.lbl { display: block; font-size: 12px; margin-bottom: 8px; }
-.people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.people li { display: flex; align-items: center; gap: 10px; }
-.who { flex: 1; font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lbl {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.who {
+  flex: 1;
+  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 </style>

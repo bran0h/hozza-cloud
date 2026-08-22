@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   // signup trigger, rather than dead-ending on "no root folder".
   const folderId = idParam === 'root' ? await ensureProvisioned(event, user) : idParam
 
-  const permission = await folderPermission(event, folderId) as FolderPermission | null
+  const permission = (await folderPermission(event, folderId)) as FolderPermission | null
   if (!permission) throw createError({ statusCode: 404, message: 'Folder not found' })
 
   const rlsDb = await userDb(event)
@@ -24,21 +24,35 @@ export default defineEventHandler(async (event) => {
   const { data: folder } = await db
     .from('folders')
     .select('id, name, parent_id, ancestor_ids, owner_id, created_at, updated_at')
-    .eq('id', folderId).is('deleted_at', null).single()
+    .eq('id', folderId)
+    .is('deleted_at', null)
+    .single()
 
   if (!folder) throw createError({ statusCode: 404, message: 'Folder not found' })
 
-  const [{ data: crumbRows }, { data: folders }, { data: files }, { data: childSizes }, { data: ownSize }] = await Promise.all([
+  const [
+    { data: crumbRows },
+    { data: folders },
+    { data: files },
+    { data: childSizes },
+    { data: ownSize },
+  ] = await Promise.all([
     folder.ancestor_ids.length
       ? db.from('folders').select('id, name').in('id', folder.ancestor_ids)
       : Promise.resolve({ data: [] as any[] }),
-    db.from('folders')
+    db
+      .from('folders')
       .select('id, name, owner_id, created_at, updated_at')
-      .eq('parent_id', folderId).is('deleted_at', null)
+      .eq('parent_id', folderId)
+      .is('deleted_at', null)
       .order('name'),
-    db.from('files')
-      .select('id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at')
-      .eq('folder_id', folderId).is('deleted_at', null)
+    db
+      .from('files')
+      .select(
+        'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at',
+      )
+      .eq('folder_id', folderId)
+      .is('deleted_at', null)
       .order('name'),
     // Recursive sizes for every subfolder in one call rather than one per row.
     // These go through the *user* client: both functions gate on
@@ -59,10 +73,14 @@ export default defineEventHandler(async (event) => {
   // Who uploaded what. One lookup for every distinct owner in the listing
   // rather than a join per row, and it is the same handful of people in
   // practice.
-  const ownerIds = [...new Set([
-    ...(folders ?? []).map((f: any) => f.owner_id),
-    ...(files ?? []).map((f: any) => f.owner_id),
-  ].filter(Boolean))]
+  const ownerIds = [
+    ...new Set(
+      [
+        ...(folders ?? []).map((f: any) => f.owner_id),
+        ...(files ?? []).map((f: any) => f.owner_id),
+      ].filter(Boolean),
+    ),
+  ]
 
   const { data: owners } = ownerIds.length
     ? await db.from('profiles').select('id, email, full_name, avatar_url').in('id', ownerIds)
@@ -74,7 +92,7 @@ export default defineEventHandler(async (event) => {
     owner: ownerById.get(row.owner_id) ?? null,
   })
 
-  const sizeByFolder = new Map<string, { size: number, files: number }>(
+  const sizeByFolder = new Map<string, { size: number; files: number }>(
     (childSizes ?? []).map((r: any) => [
       r.folder_id as string,
       { size: Number(r.size_bytes), files: Number(r.file_count) },
@@ -90,7 +108,9 @@ export default defineEventHandler(async (event) => {
   if (folder.parent_id === null && user.email) {
     const { data: shares } = await db
       .from('folder_shares')
-      .select('folder_id, permission, folders!inner(id, name, owner_id, deleted_at, created_at, updated_at)')
+      .select(
+        'folder_id, permission, folders!inner(id, name, owner_id, deleted_at, created_at, updated_at)',
+      )
       .eq('audience', 'email')
       .eq('email', user.email)
       .is('revoked_at', null)
@@ -113,11 +133,16 @@ export default defineEventHandler(async (event) => {
     }
 
     if (sharedWithMe.length) {
-      const sizes = await Promise.all(sharedWithMe.map(f =>
-        rlsDb.rpc('folder_size', { p_folder_id: f.id })))
+      const sizes = await Promise.all(
+        sharedWithMe.map((f) => rlsDb.rpc('folder_size', { p_folder_id: f.id })),
+      )
       sharedWithMe = sharedWithMe.map((f, i) => {
         const row = (sizes[i]?.data as any)?.[0]
-        return { ...f, size_bytes: Number(row?.size_bytes ?? 0), file_count: Number(row?.file_count ?? 0) }
+        return {
+          ...f,
+          size_bytes: Number(row?.size_bytes ?? 0),
+          file_count: Number(row?.file_count ?? 0),
+        }
       })
     }
   }
@@ -132,11 +157,13 @@ export default defineEventHandler(async (event) => {
       fileCount: Number(total?.file_count ?? 0),
     },
     breadcrumbs,
-    folders: (folders ?? []).map((f: any) => withOwner({
-      ...f,
-      size_bytes: sizeByFolder.get(f.id)?.size ?? 0,
-      file_count: sizeByFolder.get(f.id)?.files ?? 0,
-    })),
+    folders: (folders ?? []).map((f: any) =>
+      withOwner({
+        ...f,
+        size_bytes: sizeByFolder.get(f.id)?.size ?? 0,
+        file_count: sizeByFolder.get(f.id)?.files ?? 0,
+      }),
+    ),
     files: (files ?? []).map(withOwner),
     sharedWithMe,
     isRoot: folder.parent_id === null,

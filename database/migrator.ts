@@ -11,8 +11,8 @@ const STUB = join(HERE, 'stubs', 'migration.stub')
 /** Any stable bigint. Guards against two deploys migrating at once. */
 const LOCK_ID = 728194025
 
-type MigrationFile = { name: string, path: string }
-type Row = { name: string, batch: number, ran_at: Date }
+type MigrationFile = { name: string; path: string }
+type Row = { name: string; batch: number; ran_at: Date }
 
 const c = {
   dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
@@ -38,14 +38,13 @@ async function listFiles(): Promise<MigrationFile[]> {
   let entries: string[]
   try {
     entries = await readdir(MIGRATIONS_DIR)
-  }
-  catch {
+  } catch {
     return []
   }
   return entries
-    .filter(f => /\.(ts|js)$/.test(f) && !f.endsWith('.d.ts'))
+    .filter((f) => /\.(ts|js)$/.test(f) && !f.endsWith('.d.ts'))
     .sort()
-    .map(f => ({ name: f.replace(/\.(ts|js)$/, ''), path: join(MIGRATIONS_DIR, f) }))
+    .map((f) => ({ name: f.replace(/\.(ts|js)$/, ''), path: join(MIGRATIONS_DIR, f) }))
 }
 
 async function ledger(db: Kysely<any>): Promise<Row[]> {
@@ -70,8 +69,7 @@ async function withLock<T>(db: Kysely<any>, fn: () => Promise<T>): Promise<T> {
   await sql`select pg_advisory_lock(${LOCK_ID})`.execute(db)
   try {
     return await fn()
-  }
-  finally {
+  } finally {
     await sql`select pg_advisory_unlock(${LOCK_ID})`.execute(db)
   }
 }
@@ -80,8 +78,8 @@ async function withLock<T>(db: Kysely<any>, fn: () => Promise<T>): Promise<T> {
 export async function run(db: Kysely<any>) {
   await ensureLedger(db)
   await withLock(db, async () => {
-    const done = new Set((await ledger(db)).map(r => r.name))
-    const pending = (await listFiles()).filter(f => !done.has(f.name))
+    const done = new Set((await ledger(db)).map((r) => r.name))
+    const pending = (await listFiles()).filter((f) => !done.has(f.name))
 
     if (!pending.length) {
       console.log(c.dim('Nothing to migrate.'))
@@ -108,9 +106,10 @@ export async function run(db: Kysely<any>) {
             values (${file.name}, ${batch}, ${Math.round(performance.now() - t0)})
           `.execute(trx)
         })
-        console.log(`  ${c.green('✔')} ${file.name} ${c.dim(`${Math.round(performance.now() - t0)}ms`)}`)
-      }
-      catch (err) {
+        console.log(
+          `  ${c.green('✔')} ${file.name} ${c.dim(`${Math.round(performance.now() - t0)}ms`)}`,
+        )
+      } catch (err) {
         console.log(`  ${c.red('✖')} ${file.name}`)
         throw err
       }
@@ -123,7 +122,7 @@ export async function run(db: Kysely<any>) {
  * `migration:rollback` — reverse the last batch (Adonis semantics), or
  * `--step=N` files, or `--batch=N`.
  */
-export async function rollback(db: Kysely<any>, opts: { step?: number, batch?: number } = {}) {
+export async function rollback(db: Kysely<any>, opts: { step?: number; batch?: number } = {}) {
   await ensureLedger(db)
   await withLock(db, async () => {
     const applied = await ledger(db)
@@ -135,10 +134,9 @@ export async function rollback(db: Kysely<any>, opts: { step?: number, batch?: n
     let target: Row[]
     if (opts.step) {
       target = applied.slice(-opts.step)
-    }
-    else {
-      const batch = opts.batch ?? Math.max(...applied.map(r => r.batch))
-      target = applied.filter(r => r.batch === batch)
+    } else {
+      const batch = opts.batch ?? Math.max(...applied.map((r) => r.batch))
+      target = applied.filter((r) => r.batch === batch)
     }
 
     if (!target.length) {
@@ -146,7 +144,7 @@ export async function rollback(db: Kysely<any>, opts: { step?: number, batch?: n
       return
     }
 
-    const files = new Map((await listFiles()).map(f => [f.name, f]))
+    const files = new Map((await listFiles()).map((f) => [f.name, f]))
     console.log(c.bold(`Rolling back ${target.length} migration(s)\n`))
 
     // newest first, so foreign keys unwind in the right order
@@ -165,7 +163,9 @@ export async function rollback(db: Kysely<any>, opts: { step?: number, batch?: n
         await mod.down!(trx)
         await sql`delete from public._migrations where name = ${row.name}`.execute(trx)
       })
-      console.log(`  ${c.green('✔')} ${row.name} ${c.dim(`${Math.round(performance.now() - t0)}ms`)}`)
+      console.log(
+        `  ${c.green('✔')} ${row.name} ${c.dim(`${Math.round(performance.now() - t0)}ms`)}`,
+      )
     }
     console.log(c.green('\nDone.'))
   })
@@ -174,7 +174,7 @@ export async function rollback(db: Kysely<any>, opts: { step?: number, batch?: n
 /** `migration:status` */
 export async function status(db: Kysely<any>) {
   await ensureLedger(db)
-  const applied = new Map((await ledger(db)).map(r => [r.name, r]))
+  const applied = new Map((await ledger(db)).map((r) => [r.name, r]))
   const files = await listFiles()
 
   if (!files.length) {
@@ -182,21 +182,21 @@ export async function status(db: Kysely<any>) {
     return
   }
 
-  const width = Math.max(...files.map(f => f.name.length))
+  const width = Math.max(...files.map((f) => f.name.length))
   console.log(c.bold(`${'MIGRATION'.padEnd(width)}  STATUS   BATCH  RAN AT`))
   for (const f of files) {
     const row = applied.get(f.name)
     console.log(
-      `${f.name.padEnd(width)}  `
-      + (row
-        ? `${c.green('done  ')}   ${String(row.batch).padEnd(5)}  ${c.dim(new Date(row.ran_at).toISOString())}`
-        : `${c.yellow('pending')}  ${'-'.padEnd(5)}  ${c.dim('-')}`),
+      `${f.name.padEnd(width)}  ` +
+        (row
+          ? `${c.green('done  ')}   ${String(row.batch).padEnd(5)}  ${c.dim(new Date(row.ran_at).toISOString())}`
+          : `${c.yellow('pending')}  ${'-'.padEnd(5)}  ${c.dim('-')}`),
     )
   }
 
   // a file deleted after being applied is a real hazard: rollback can't undo it
   for (const name of applied.keys()) {
-    if (!files.some(f => f.name === name)) {
+    if (!files.some((f) => f.name === name)) {
       console.log(c.red(`${name.padEnd(width)}  MISSING FILE (applied but not on disk)`))
     }
   }
@@ -222,13 +222,12 @@ export async function seed(db: Kysely<any>) {
   let entries: string[]
   try {
     entries = await readdir(SEEDERS_DIR)
-  }
-  catch {
+  } catch {
     console.log(c.dim('No seeders.'))
     return
   }
 
-  const files = entries.filter(f => /\.(ts|js)$/.test(f) && f !== 'index.ts').sort()
+  const files = entries.filter((f) => /\.(ts|js)$/.test(f) && f !== 'index.ts').sort()
   if (!files.length) {
     console.log(c.dim('No seeders.'))
     return
@@ -242,7 +241,9 @@ export async function seed(db: Kysely<any>) {
     }
     const t0 = performance.now()
     await mod.run(db)
-    console.log(`  ${c.green('✔')} ${f.replace(/\.(ts|js)$/, '')} ${c.dim(`${Math.round(performance.now() - t0)}ms`)}`)
+    console.log(
+      `  ${c.green('✔')} ${f.replace(/\.(ts|js)$/, '')} ${c.dim(`${Math.round(performance.now() - t0)}ms`)}`,
+    )
   }
   console.log(c.green('\nDone.'))
 }
@@ -251,13 +252,18 @@ export async function seed(db: Kysely<any>) {
 export async function make(name: string) {
   if (!name) throw new Error('Usage: pnpm db:make <snake_case_name>')
 
-  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
   if (!slug) throw new Error('Migration name must contain letters or digits.')
 
   const d = new Date()
   const p = (n: number, w = 2) => String(n).padStart(w, '0')
-  const ts = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}`
-    + `_${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
+  const ts =
+    `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}` +
+    `_${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
 
   const file = join(MIGRATIONS_DIR, `${ts}_${slug}.ts`)
   await writeFile(file, await readFile(STUB, 'utf8'), { flag: 'wx' })

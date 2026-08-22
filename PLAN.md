@@ -12,19 +12,19 @@ interface, and a project-local Adonis-style migration system for schema control.
 
 ## 1. Goals
 
-| # | Requirement | Where it is solved |
-|---|---|---|
-| 1 | Upload files to a personal cloud | §6 R2 storage, §7 upload pipeline |
-| 2 | Backed by Cloudflare R2 | §6 |
-| 3 | Login via Supabase Google SSO | §4 |
-| 4 | Naive UI design system | §3 |
-| 5 | Seed two admin emails | §5.4 `admin_emails` + `handle_new_user` trigger |
-| 6 | Share folders publicly or to specific emails | §8 |
-| 7 | Per-share `read` / `upload` permission | §8.3 |
-| 8 | Image/video previews in grid, full file on detail | §7.4 |
-| 9 | Default SVG per unknown file type, admin-overridable | §9 |
-| 10 | Supabase RLS | §5.6 |
-| 11 | Adonis-like migration system in-project | §10 |
+| #   | Requirement                                          | Where it is solved                              |
+| --- | ---------------------------------------------------- | ----------------------------------------------- |
+| 1   | Upload files to a personal cloud                     | §6 R2 storage, §7 upload pipeline               |
+| 2   | Backed by Cloudflare R2                              | §6                                              |
+| 3   | Login via Supabase Google SSO                        | §4                                              |
+| 4   | Naive UI design system                               | §3                                              |
+| 5   | Seed two admin emails                                | §5.4 `admin_emails` + `handle_new_user` trigger |
+| 6   | Share folders publicly or to specific emails         | §8                                              |
+| 7   | Per-share `read` / `upload` permission               | §8.3                                            |
+| 8   | Image/video previews in grid, full file on detail    | §7.4                                            |
+| 9   | Default SVG per unknown file type, admin-overridable | §9                                              |
+| 10  | Supabase RLS                                         | §5.6                                            |
+| 11  | Adonis-like migration system in-project              | §10                                             |
 
 **Admins seeded:** `admin2@example.com`, `admin@example.com`
 
@@ -67,7 +67,8 @@ browser ⇄ R2 directly via presigned URLs. Nitro only authorizes and mints URLs
 This keeps the app deployable on any small Node host regardless of file size.
 
 **Two authorization layers, deliberately redundant:**
-1. Nitro checks permission before minting any presigned URL (the *only* thing
+
+1. Nitro checks permission before minting any presigned URL (the _only_ thing
    guarding R2, since R2 has no notion of our users).
 2. Postgres RLS guards metadata (defense in depth; also lets the client query
    Supabase directly for listings without an API round-trip).
@@ -147,7 +148,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 **Why `app:rendered`:** in `@nuxt/nitro-server`'s renderer, `app:rendered` fires
 at line 127 and `renderSSRHead(ssrContext.head)` at line 222. Anything pushed
 into `ssrContext.head` from that hook is still picked up. Styles only exist
-*after* the component tree renders, so this is the earliest hook that can see them.
+_after_ the component tree renders, so this is the earliest hook that can see them.
 
 Do **not** copy the widely-circulated `ssrContext.renderMeta` plugin from the
 2022 `naive-ui-nuxt-demo` — `renderMeta` no longer exists anywhere in Nuxt 4.5.
@@ -188,7 +189,7 @@ served from `.output/server/index.mjs`, rendering `NConfigProvider > NCard > NBu
 - `cssr-id` attributes intact, so hydration dedupes rather than re-injecting
 
 **One caveat:** this holds for the standard SSR path. On the **streaming** render
-path the shell head is flushed (`renderShell`, line 320) *before* `app:rendered`
+path the shell head is flushed (`renderShell`, line 320) _before_ `app:rendered`
 (line 432), so late-pushed styles would miss the initial chunk and flash. Keep
 streaming SSR off — it is off by default; just do not turn it on without
 re-verifying.
@@ -236,13 +237,13 @@ hundreds of nodes.
 
 ### 3.7 Components used per screen
 
-| Screen | Naive UI components |
-|---|---|
+| Screen         | Naive UI components                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Folder browser | `n-breadcrumb`, `n-grid`/`n-data-table` (grid & list toggle), `n-upload` (dragger), `n-dropdown` (context menu), `n-checkbox` for multi-select |
-| File detail | `n-modal` (route-driven), `n-image` (with `n-image-preview`), custom `<video>` player |
-| Share dialog | `n-modal`, `n-tabs` (Public link / People), `n-dynamic-input` for emails, `n-radio-group` for read/upload, `n-date-picker` for expiry |
-| Admin | `n-layout-sider` + `n-menu`, `n-data-table` with pagination, `n-form`, `n-upload` for icon files |
-| Auth | `n-card`, `n-button` with Google logo |
+| File detail    | `n-modal` (route-driven), `n-image` (with `n-image-preview`), custom `<video>` player                                                          |
+| Share dialog   | `n-modal`, `n-tabs` (Public link / People), `n-dynamic-input` for emails, `n-radio-group` for read/upload, `n-date-picker` for expiry          |
+| Admin          | `n-layout-sider` + `n-menu`, `n-data-table` with pagination, `n-form`, `n-upload` for icon files                                               |
+| Auth           | `n-card`, `n-button` with Google logo                                                                                                          |
 
 ---
 
@@ -267,10 +268,10 @@ supabase: {
 
 Env names the module reads (v2.x):
 
-| Var | Scope | Notes |
-|---|---|---|
-| `SUPABASE_URL` | public | project URL |
-| `SUPABASE_KEY` | public | **publishable** key |
+| Var                   | Scope       | Notes                                         |
+| --------------------- | ----------- | --------------------------------------------- |
+| `SUPABASE_URL`        | public      | project URL                                   |
+| `SUPABASE_KEY`        | public      | **publishable** key                           |
 | `SUPABASE_SECRET_KEY` | server only | bypasses RLS — never import outside `server/` |
 
 ### 4.1 Google provider setup (one-time, manual)
@@ -330,28 +331,28 @@ create type icon_match_type as enum ('extension', 'mime', 'mime_prefix');
 
 **`profiles`**
 
-| column | type | notes |
-|---|---|---|
-| `id` | uuid PK | → `auth.users.id` on delete cascade |
-| `email` | citext unique not null | |
-| `full_name` | text | from Google |
-| `avatar_url` | text | |
-| `role` | user_role not null default `'user'` | |
-| `quota_bytes` | bigint not null default 21474836480 | 20 GiB |
-| `used_bytes` | bigint not null default 0 | maintained by trigger on `files` |
-| `created_at` / `updated_at` | timestamptz | |
+| column                      | type                                | notes                               |
+| --------------------------- | ----------------------------------- | ----------------------------------- |
+| `id`                        | uuid PK                             | → `auth.users.id` on delete cascade |
+| `email`                     | citext unique not null              |                                     |
+| `full_name`                 | text                                | from Google                         |
+| `avatar_url`                | text                                |                                     |
+| `role`                      | user_role not null default `'user'` |                                     |
+| `quota_bytes`               | bigint not null default 21474836480 | 20 GiB                              |
+| `used_bytes`                | bigint not null default 0           | maintained by trigger on `files`    |
+| `created_at` / `updated_at` | timestamptz                         |                                     |
 
 **`folders`**
 
-| column | type | notes |
-|---|---|---|
-| `id` | uuid PK default gen_random_uuid() | |
-| `parent_id` | uuid null → folders(id) on delete cascade | null = user root |
-| `owner_id` | uuid not null → profiles(id) | |
-| `name` | text not null | |
-| `ancestor_ids` | uuid[] not null default '{}' | maintained by trigger, §5.3 |
-| `depth` | int not null default 0 | |
-| `created_at` / `updated_at` / `deleted_at` | timestamptz | soft delete |
+| column                                     | type                                      | notes                       |
+| ------------------------------------------ | ----------------------------------------- | --------------------------- |
+| `id`                                       | uuid PK default gen_random_uuid()         |                             |
+| `parent_id`                                | uuid null → folders(id) on delete cascade | null = user root            |
+| `owner_id`                                 | uuid not null → profiles(id)              |                             |
+| `name`                                     | text not null                             |                             |
+| `ancestor_ids`                             | uuid[] not null default '{}'              | maintained by trigger, §5.3 |
+| `depth`                                    | int not null default 0                    |                             |
+| `created_at` / `updated_at` / `deleted_at` | timestamptz                               | soft delete                 |
 
 - `unique (parent_id, lower(name)) where deleted_at is null`
 - `unique (owner_id) where parent_id is null and deleted_at is null` — one root per user
@@ -359,22 +360,22 @@ create type icon_match_type as enum ('extension', 'mime', 'mime_prefix');
 
 **`files`**
 
-| column | type | notes |
-|---|---|---|
-| `id` | uuid PK | also the R2 key prefix |
-| `folder_id` | uuid not null → folders(id) on delete cascade | |
-| `owner_id` | uuid not null → profiles(id) | uploader |
-| `name` | text not null | display name; rename never touches R2 |
-| `extension` | citext | lowercased, no dot |
-| `mime_type` | text not null | server-validated |
-| `size_bytes` | bigint not null | |
-| `checksum` | text | optional client SHA-256 |
-| `status` | file_status not null default `'pending'` | |
-| `width` / `height` | int | images & video |
-| `duration_seconds` | numeric(10,3) | video/audio |
-| `preview_status` | preview_status not null default `'none'` | |
-| `preview_updated_at` | timestamptz | |
-| `created_at` / `updated_at` / `deleted_at` | timestamptz | |
+| column                                     | type                                          | notes                                 |
+| ------------------------------------------ | --------------------------------------------- | ------------------------------------- |
+| `id`                                       | uuid PK                                       | also the R2 key prefix                |
+| `folder_id`                                | uuid not null → folders(id) on delete cascade |                                       |
+| `owner_id`                                 | uuid not null → profiles(id)                  | uploader                              |
+| `name`                                     | text not null                                 | display name; rename never touches R2 |
+| `extension`                                | citext                                        | lowercased, no dot                    |
+| `mime_type`                                | text not null                                 | server-validated                      |
+| `size_bytes`                               | bigint not null                               |                                       |
+| `checksum`                                 | text                                          | optional client SHA-256               |
+| `status`                                   | file_status not null default `'pending'`      |                                       |
+| `width` / `height`                         | int                                           | images & video                        |
+| `duration_seconds`                         | numeric(10,3)                                 | video/audio                           |
+| `preview_status`                           | preview_status not null default `'none'`      |                                       |
+| `preview_updated_at`                       | timestamptz                                   |                                       |
+| `created_at` / `updated_at` / `deleted_at` | timestamptz                                   |                                       |
 
 - `unique (folder_id, lower(name)) where deleted_at is null`
 - indexes: `(folder_id) where deleted_at is null`, `(owner_id)`, `(status)`,
@@ -386,39 +387,40 @@ way for the key column to drift out of sync with the row.
 
 **`folder_shares`**
 
-| column | type | notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `folder_id` | uuid not null → folders(id) on delete cascade | |
-| `created_by` | uuid not null → profiles(id) | |
-| `audience` | share_audience not null | |
-| `email` | citext null | required iff audience = 'email' |
-| `token` | text null unique | required iff audience = 'public'; 32 random bytes base64url |
-| `password_hash` | text null | optional gate on public links |
-| `permission` | share_permission not null default `'read'` | |
-| `expires_at` | timestamptz null | |
-| `revoked_at` | timestamptz null | |
-| `last_accessed_at` | timestamptz null | |
-| `created_at` | timestamptz | |
+| column             | type                                          | notes                                                       |
+| ------------------ | --------------------------------------------- | ----------------------------------------------------------- |
+| `id`               | uuid PK                                       |                                                             |
+| `folder_id`        | uuid not null → folders(id) on delete cascade |                                                             |
+| `created_by`       | uuid not null → profiles(id)                  |                                                             |
+| `audience`         | share_audience not null                       |                                                             |
+| `email`            | citext null                                   | required iff audience = 'email'                             |
+| `token`            | text null unique                              | required iff audience = 'public'; 32 random bytes base64url |
+| `password_hash`    | text null                                     | optional gate on public links                               |
+| `permission`       | share_permission not null default `'read'`    |                                                             |
+| `expires_at`       | timestamptz null                              |                                                             |
+| `revoked_at`       | timestamptz null                              |                                                             |
+| `last_accessed_at` | timestamptz null                              |                                                             |
+| `created_at`       | timestamptz                                   |                                                             |
 
 ```sql
 check ((audience = 'email'  and email is not null and token is null)
     or (audience = 'public' and token is not null and email is null))
 ```
+
 - `unique (folder_id, email) where audience = 'email' and revoked_at is null`
 - index `(lower(email)) where audience = 'email'`
 
 **`file_type_icons`** — admin-managed icon overrides
 
-| column | type | notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `match_type` | icon_match_type not null | |
-| `match_value` | citext not null | e.g. `'pdf'`, `'application/pdf'`, `'video'` |
-| `icon_key` | text not null | R2 key `icons/{id}.svg`, or a `/icons/...` static path |
-| `label` | text | shown in admin list |
-| `updated_by` | uuid → profiles(id) | |
-| `created_at` / `updated_at` | timestamptz | |
+| column                      | type                     | notes                                                  |
+| --------------------------- | ------------------------ | ------------------------------------------------------ |
+| `id`                        | uuid PK                  |                                                        |
+| `match_type`                | icon_match_type not null |                                                        |
+| `match_value`               | citext not null          | e.g. `'pdf'`, `'application/pdf'`, `'video'`           |
+| `icon_key`                  | text not null            | R2 key `icons/{id}.svg`, or a `/icons/...` static path |
+| `label`                     | text                     | shown in admin list                                    |
+| `updated_by`                | uuid → profiles(id)      |                                                        |
+| `created_at` / `updated_at` | timestamptz              |                                                        |
 
 - `unique (match_type, match_value)`
 
@@ -436,8 +438,8 @@ Holds max upload size, default quota, allowed mime list, feature flags.
 ### 5.3 Folder ancestry
 
 `ancestor_ids` is a materialized ancestor chain, maintained by trigger. It exists
-so RLS can answer *"does any share on this folder or any of its parents apply to
-me?"* with one indexed array containment check instead of a recursive CTE inside
+so RLS can answer _"does any share on this folder or any of its parents apply to
+me?"_ with one indexed array containment check instead of a recursive CTE inside
 a policy — recursive CTEs in RLS predicates are the single easiest way to make a
 Supabase project unusably slow.
 
@@ -532,7 +534,7 @@ create trigger on_auth_user_created
   for each row execute function public.handle_new_user();
 ```
 
-The seeder also promotes anyone who *already* signed up before being added to
+The seeder also promotes anyone who _already_ signed up before being added to
 `admin_emails`, so adding a third admin later is just a row + re-run:
 
 ```sql
@@ -544,12 +546,12 @@ update public.profiles p set role = 'admin'
 
 Effective permission on a folder for the current user, highest wins:
 
-| Level | Granted when | Can |
-|---|---|---|
-| `owner` | `folders.owner_id = auth.uid()`, or caller is admin | everything: rename, move, delete, share, delete others' files |
+| Level    | Granted when                                                                              | Can                                                                   |
+| -------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `owner`  | `folders.owner_id = auth.uid()`, or caller is admin                                       | everything: rename, move, delete, share, delete others' files         |
 | `upload` | an active `folder_shares` row with `permission = 'upload'` on this folder or any ancestor | read + create subfolders + upload files + rename/delete **own** files |
-| `read` | same, with `permission = 'read'` | list + download only |
-| *(none)* | otherwise | row is invisible |
+| `read`   | same, with `permission = 'read'`                                                          | list + download only                                                  |
+| _(none)_ | otherwise                                                                                 | row is invisible                                                      |
 
 Shares **inherit downward**. Sharing `/Photos` with upload access also grants
 upload on `/Photos/2026/Summer`. There is no way to revoke on a subfolder — keep
@@ -665,7 +667,7 @@ create policy admin_only_select on public.admin_emails for select to authenticat
 ```
 
 **RLS is not sufficient on its own — column-level grants do the rest.** RLS
-decides *which rows* you may touch; it cannot express "you may edit this row but
+decides _which rows_ you may touch; it cannot express "you may edit this row but
 not its `role` column". Without column grants, `update profiles set role='admin'
 where id = auth.uid()` passes every policy above. Migration `121400` revokes
 everything from `anon` and `authenticated`, then grants back precisely:
@@ -682,7 +684,7 @@ internal `security definer` triggers bypass them cleanly.
 **`serverSupabaseUser` returns JWT claims, not a user row.** In
 `@nuxtjs/supabase` 2.x it resolves `auth.getClaims()`, so the id is on `sub` and
 there is no `.id`. Reading `.id` yields `undefined`, which reaches Postgres as
-the *string* `"undefined"` and fails as an invalid uuid — several endpoints deep
+the _string_ `"undefined"` and fails as an invalid uuid — several endpoints deep
 from where the mistake was made. `server/utils/auth.ts` normalises it once into
 `{ id, email, claims }`; nothing else should call `serverSupabaseUser` directly.
 
@@ -708,7 +710,7 @@ and both handle 23505 by re-reading.
 **RPCs that read `auth.uid()` must go through the user client, not the service
 role.** `serverSupabaseServiceRole` carries no user JWT, so `auth.uid()` is NULL
 inside the function. A `security definer` function that gates on
-`can_read_folder()` then returns *no rows* rather than raising — the caller sees
+`can_read_folder()` then returns _no rows_ rather than raising — the caller sees
 a plausible-looking empty result and nothing indicates a problem. Use
 `userDb(event)` (`serverSupabaseClient`) for those; keep `adminDb` for writes the
 client is deliberately not trusted with.
@@ -728,7 +730,7 @@ SSR HTML. Client-side behaviour needs `test/unit/` (Vitest, Nuxt environment).
 originally listed the bucket, filtered to the `files/` prefix and bulk-deleted
 the result. That prefix is not "this test's objects" — it is every file every
 user has ever uploaded, and running the suite destroyed real data. Cleanup must
-delete *exactly* the keys it recorded creating, one `DeleteObjectCommand` at a
+delete _exactly_ the keys it recorded creating, one `DeleteObjectCommand` at a
 time. `DeleteObjectsCommand` and `ListObjectsV2Command` should not appear in
 test or maintenance code at all; a bug in prefix matching there fails silently
 and catastrophically instead of loudly.
@@ -737,7 +739,7 @@ and catastrophically instead of loudly.
 read-only unless given `--fix`.
 
 **New functions inherit `PUBLIC EXECUTE`.** Migration 121400 revoked EXECUTE on
-existing functions but only altered *default privileges for tables*, so every
+existing functions but only altered _default privileges for tables_, so every
 function added afterwards (121600–121700) came back callable by `PUBLIC` and
 `anon`. Not exploitable — each gates on `auth.uid()` — but "safe because of a
 check inside" is weaker than "cannot be called". 121800 revokes and re-grants
@@ -752,7 +754,7 @@ succeeds — so it reached the browser as a Vue warning and a dead dialog.
 `test/unit/component-names.test.ts` now walks every template and asserts each
 PascalCase reference resolves to a real file or an explicit import.
 
-**Anonymous public shares are deliberately *not* handled by RLS.** RLS has no
+**Anonymous public shares are deliberately _not_ handled by RLS.** RLS has no
 access to the share token in the URL, and threading it in via `set_config` or
 custom JWT claims is fragile. Instead `/s/{token}` is served by Nitro using the
 service-role client after it validates token + expiry + revocation + password.
@@ -788,7 +790,7 @@ One bucket, `hozza-cloud`. Client config:
 import { S3Client } from '@aws-sdk/client-s3'
 
 export const r2 = new S3Client({
-  region: 'auto',                                   // required by SDK, ignored by R2
+  region: 'auto', // required by SDK, ignored by R2
   endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   credentials: {
     accessKeyId: process.env.R2_ACCESS_KEY_ID!,
@@ -811,7 +813,7 @@ icons/{iconId}.svg               # admin-uploaded file-type icons
 - **GET, HEAD, PUT, DELETE** can be presigned. **POST (HTML form multipart) cannot.**
   So browser uploads are `PUT`, not a form post.
 - Expiry range: 1 second – 7 days.
-- Multipart upload *parts* are presigned as `PUT` on `UploadPart` — supported.
+- Multipart upload _parts_ are presigned as `PUT` on `UploadPart` — supported.
 
 ### 6.3 CORS (required — presigned URLs alone are not enough)
 
@@ -854,6 +856,7 @@ Soft-deleted files are purged from R2 by a nightly Nitro task (§13) 30 days aft
 ```
 
 Server steps:
+
 1. Resolve caller (`serverSupabaseUser`) or share token.
 2. `folder_permission(folderId) in ('owner','upload')` — else 403.
 3. Validate `sizeBytes` ≤ `app_settings.max_upload_bytes` and ≤ remaining quota.
@@ -865,7 +868,7 @@ Server steps:
    15 min TTL.
 
 **`ContentType` and `ContentLength` must be forced into the signature.** Passing
-them to `PutObjectCommand` is *not* enough — verified against both MinIO and real
+them to `PutObjectCommand` is _not_ enough — verified against both MinIO and real
 R2, the presigner emits `SignedHeaders=content-length;host` and the client can
 store the object under any content type it likes. The fix is explicit:
 
@@ -921,23 +924,40 @@ export async function imageThumb(file: File) {
   const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height))
   const c = new OffscreenCanvas(Math.round(bmp.width * scale), Math.round(bmp.height * scale))
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
-  return { blob: await c.convertToBlob({ type: 'image/webp', quality: 0.8 }),
-           width: bmp.width, height: bmp.height }
+  return {
+    blob: await c.convertToBlob({ type: 'image/webp', quality: 0.8 }),
+    width: bmp.width,
+    height: bmp.height,
+  }
 }
 
 export async function videoThumb(file: File) {
   const url = URL.createObjectURL(file)
-  const v = Object.assign(document.createElement('video'),
-    { src: url, muted: true, playsInline: true, preload: 'metadata' })
-  await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej })
-  v.currentTime = Math.min(1, v.duration * 0.1)     // avoid a black first frame
-  await new Promise((res, rej) => { v.onseeked = res; v.onerror = rej })
+  const v = Object.assign(document.createElement('video'), {
+    src: url,
+    muted: true,
+    playsInline: true,
+    preload: 'metadata',
+  })
+  await new Promise((res, rej) => {
+    v.onloadedmetadata = res
+    v.onerror = rej
+  })
+  v.currentTime = Math.min(1, v.duration * 0.1) // avoid a black first frame
+  await new Promise((res, rej) => {
+    v.onseeked = res
+    v.onerror = rej
+  })
   const scale = Math.min(1, MAX_EDGE / Math.max(v.videoWidth, v.videoHeight))
   const c = new OffscreenCanvas(Math.round(v.videoWidth * scale), Math.round(v.videoHeight * scale))
   c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height)
   URL.revokeObjectURL(url)
-  return { blob: await c.convertToBlob({ type: 'image/webp', quality: 0.8 }),
-           width: v.videoWidth, height: v.videoHeight, duration: v.duration }
+  return {
+    blob: await c.convertToBlob({ type: 'image/webp', quality: 0.8 }),
+    width: v.videoWidth,
+    height: v.videoHeight,
+    duration: v.duration,
+  }
 }
 ```
 
@@ -995,9 +1015,13 @@ service-role queries after `resolveShare()`:
 // server/utils/resolveShare.ts — the single trust boundary for anonymous access
 export async function resolveShare(event, token: string) {
   const db = serverSupabaseServiceRole(event)
-  const { data: share } = await db.from('folder_shares')
-    .select('*').eq('token', token).eq('audience', 'public')
-    .is('revoked_at', null).maybeSingle()
+  const { data: share } = await db
+    .from('folder_shares')
+    .select('*')
+    .eq('token', token)
+    .eq('audience', 'public')
+    .is('revoked_at', null)
+    .maybeSingle()
 
   if (!share) throw createError({ statusCode: 404 })
   if (share.expires_at && new Date(share.expires_at) < new Date())
@@ -1045,6 +1069,7 @@ where s.audience = 'email'
   and s.revoked_at is null
   and (s.expires_at is null or s.expires_at > now())
 ```
+
 Only top-level shared folders are listed; descendants are reached by navigating in.
 
 ---
@@ -1131,15 +1156,15 @@ database/
 }
 ```
 
-| Command | Behaviour |
-|---|---|
-| `pnpm db:make create_files` | writes `database/migrations/<UTC timestamp>_create_files.ts` from the stub |
-| `pnpm db:migrate` | runs all pending files in filename order, one transaction each, all tagged with the next batch number |
-| `pnpm db:rollback` | reverses every migration in the highest batch, newest first. `--step=N` for N files, `--batch=N` for a specific batch |
-| `pnpm db:status` | table of file / batch / ran-at / pending |
-| `pnpm db:fresh` | drop schema public cascade + re-run + seed. **Refuses unless `NODE_ENV !== 'production'` and `--force`** |
-| `pnpm db:seed` | runs idempotent seeders (safe to re-run in prod) |
-| `pnpm db:types` | regenerates `types/database.types.ts` via `supabase gen types typescript` |
+| Command                     | Behaviour                                                                                                             |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `pnpm db:make create_files` | writes `database/migrations/<UTC timestamp>_create_files.ts` from the stub                                            |
+| `pnpm db:migrate`           | runs all pending files in filename order, one transaction each, all tagged with the next batch number                 |
+| `pnpm db:rollback`          | reverses every migration in the highest batch, newest first. `--step=N` for N files, `--batch=N` for a specific batch |
+| `pnpm db:status`            | table of file / batch / ran-at / pending                                                                              |
+| `pnpm db:fresh`             | drop schema public cascade + re-run + seed. **Refuses unless `NODE_ENV !== 'production'` and `--force`**              |
+| `pnpm db:seed`              | runs idempotent seeders (safe to re-run in prod)                                                                      |
+| `pnpm db:types`             | regenerates `types/database.types.ts` via `supabase gen types typescript`                                             |
 
 ### 10.3 Ledger table
 
@@ -1157,23 +1182,25 @@ create table if not exists public._migrations (
 
 ```ts
 // database/migrator.ts (shape)
-const LOCK_ID = 728194025          // any stable bigint
+const LOCK_ID = 728194025 // any stable bigint
 
 export async function run(db: Kysely<any>) {
-  await sql`select pg_advisory_lock(${LOCK_ID})`.execute(db)   // no concurrent deploys
+  await sql`select pg_advisory_lock(${LOCK_ID})`.execute(db) // no concurrent deploys
   try {
     await ensureLedger(db)
-    const done    = new Set(await ranNames(db))
-    const pending = (await listFiles()).filter(f => !done.has(f.name))
+    const done = new Set(await ranNames(db))
+    const pending = (await listFiles()).filter((f) => !done.has(f.name))
     if (!pending.length) return log('Nothing to migrate.')
 
     const batch = (await maxBatch(db)) + 1
     for (const file of pending) {
       const mod = await import(file.path)
       const t0 = performance.now()
-      await db.transaction().execute(async (trx) => {         // DDL is transactional in PG
+      await db.transaction().execute(async (trx) => {
+        // DDL is transactional in PG
         await mod.up(trx)
-        await trx.insertInto('_migrations')
+        await trx
+          .insertInto('_migrations')
           .values({ name: file.name, batch, duration_ms: Math.round(performance.now() - t0) })
           .execute()
       })
@@ -1186,7 +1213,7 @@ export async function run(db: Kysely<any>) {
 ```
 
 Two things this buys that matter: Postgres has transactional DDL, so a migration
-that throws halfway leaves *nothing* behind — no half-applied schema to hand-fix.
+that throws halfway leaves _nothing_ behind — no half-applied schema to hand-fix.
 And the advisory lock means two CI jobs deploying at once cannot interleave.
 
 ### 10.5 Migration file shape
@@ -1196,15 +1223,16 @@ And the advisory lock means two CI jobs deploying at once cannot interleave.
 import { type Kysely, sql } from 'kysely'
 
 export async function up(db: Kysely<any>) {
-  await db.schema.createTable('folders')
-    .addColumn('id', 'uuid', c => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
-    .addColumn('parent_id', 'uuid', c => c.references('folders.id').onDelete('cascade'))
-    .addColumn('owner_id', 'uuid', c => c.notNull().references('profiles.id').onDelete('cascade'))
-    .addColumn('name', 'text', c => c.notNull())
-    .addColumn('ancestor_ids', sql`uuid[]`, c => c.notNull().defaultTo(sql`'{}'::uuid[]`))
-    .addColumn('depth', 'integer', c => c.notNull().defaultTo(0))
-    .addColumn('created_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
-    .addColumn('updated_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
+  await db.schema
+    .createTable('folders')
+    .addColumn('id', 'uuid', (c) => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
+    .addColumn('parent_id', 'uuid', (c) => c.references('folders.id').onDelete('cascade'))
+    .addColumn('owner_id', 'uuid', (c) => c.notNull().references('profiles.id').onDelete('cascade'))
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('ancestor_ids', sql`uuid[]`, (c) => c.notNull().defaultTo(sql`'{}'::uuid[]`))
+    .addColumn('depth', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
     .addColumn('deleted_at', 'timestamptz')
     .execute()
 
@@ -1366,12 +1394,12 @@ Nitro scheduled tasks (`nitro.experimental.tasks` + `scheduledTasks`), or a
 GitHub Actions cron hitting a token-protected endpoint if the host has no
 persistent process.
 
-| Task | Cadence | Does |
-|---|---|---|
-| `sweepPendingUploads` | hourly | deletes `files` rows stuck in `pending` >24h with no R2 object |
-| `purgeTrash` | daily | deletes R2 objects + rows for `deleted_at < now() - 30 days`, decrements `used_bytes` |
-| `backfillPreviews` | 15 min | (Phase 6) server-side thumbnails for `preview_status = 'pending'` |
-| `expireShares` | daily | marks expired shares, writes an audit event |
+| Task                  | Cadence | Does                                                                                  |
+| --------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `sweepPendingUploads` | hourly  | deletes `files` rows stuck in `pending` >24h with no R2 object                        |
+| `purgeTrash`          | daily   | deletes R2 objects + rows for `deleted_at < now() - 30 days`, decrements `used_bytes` |
+| `backfillPreviews`    | 15 min  | (Phase 6) server-side thumbnails for `preview_status = 'pending'`                     |
+| `expireShares`        | daily   | marks expired shares, writes an audit event                                           |
 
 ---
 
@@ -1405,17 +1433,17 @@ persistent process.
 
 ## 15. Delivery phases
 
-| Phase | Scope | Done when |
-|---|---|---|
-| **0 — Foundation** ✅ | Naive UI (plain lib + SSR plugin, §3.2), `@nuxtjs/supabase`, Google login end-to-end, migration runner with `make/run/rollback/status`, `.env.example` | you can log in with Google and `pnpm db:status` prints an empty table |
-| **1 — Schema** ✅ | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite | both admin emails get `role = 'admin'` on first login; RLS tests green |
-| **2 — Storage** ✅ | R2 client, CORS, presign init/complete, upload queue store, download redirect | a file can be uploaded and downloaded again |
-| **3 — Browser** ✅ | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash | usable as a personal drive |
-| **4 — Previews** ✅ | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf | grid shows real thumbnails; detail loads originals |
-| **5 — Icons** ◐ | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/file-icons` with upload + sanitize ✗ (moves to phase 7 with the rest of the admin panel) | unknown types show the right icon; admin can replace one |
-| **6 — Sharing** ✅ | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement | a public upload link works for a logged-out visitor |
-| **7 — Admin** | Users + roles, quotas, settings, audit log | admins can promote a user and see the audit trail |
-| **8 — Polish** | Multipart >100 MB, server-side preview fallback, search, bulk ops, share emails, mobile layout | — |
+| Phase                 | Scope                                                                                                                                                  | Done when                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| **0 — Foundation** ✅ | Naive UI (plain lib + SSR plugin, §3.2), `@nuxtjs/supabase`, Google login end-to-end, migration runner with `make/run/rollback/status`, `.env.example` | you can log in with Google and `pnpm db:status` prints an empty table  |
+| **1 — Schema** ✅     | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite                                                                           | both admin emails get `role = 'admin'` on first login; RLS tests green |
+| **2 — Storage** ✅    | R2 client, CORS, presign init/complete, upload queue store, download redirect                                                                          | a file can be uploaded and downloaded again                            |
+| **3 — Browser** ✅    | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash                                                                 | usable as a personal drive                                             |
+| **4 — Previews** ✅   | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf                                                            | grid shows real thumbnails; detail loads originals                     |
+| **5 — Icons** ◐       | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/file-icons` with upload + sanitize ✗ (moves to phase 7 with the rest of the admin panel)           | unknown types show the right icon; admin can replace one               |
+| **6 — Sharing** ✅    | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement                                            | a public upload link works for a logged-out visitor                    |
+| **7 — Admin**         | Users + roles, quotas, settings, audit log                                                                                                             | admins can promote a user and see the audit trail                      |
+| **8 — Polish**        | Multipart >100 MB, server-side preview fallback, search, bulk ops, share emails, mobile layout                                                         | —                                                                      |
 
 ---
 
@@ -1423,16 +1451,16 @@ persistent process.
 
 Defaults below are assumed unless you say otherwise; none block starting Phase 0.
 
-| # | Question | Assumed default |
-|---|---|---|
-| 1 | Deployment host | Node SSR in Docker (Fly.io / VPS). Affects §2.1 and §7.5 only |
-| 2 | Domain | `cloud.hozza.sk` — used in CORS and OAuth redirect config |
-| 3 | Max single upload | 5 GB, multipart above 100 MB |
-| 4 | Default per-user quota | 20 GiB, admin-editable per user |
-| 5 | Non-admin signup | **Closed** — only `admin_emails` and people with an active email share can sign in. Anyone else gets signed out with "not invited". Easy to relax later |
-| 6 | Password-protected public links | Ship in Phase 6 |
-| 7 | Share notification emails | Phase 8, via Resend |
-| 8 | Original file retention on delete | Soft delete, purged from R2 after 30 days |
+| #   | Question                          | Assumed default                                                                                                                                         |
+| --- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Deployment host                   | Node SSR in Docker (Fly.io / VPS). Affects §2.1 and §7.5 only                                                                                           |
+| 2   | Domain                            | `cloud.hozza.sk` — used in CORS and OAuth redirect config                                                                                               |
+| 3   | Max single upload                 | 5 GB, multipart above 100 MB                                                                                                                            |
+| 4   | Default per-user quota            | 20 GiB, admin-editable per user                                                                                                                         |
+| 5   | Non-admin signup                  | **Closed** — only `admin_emails` and people with an active email share can sign in. Anyone else gets signed out with "not invited". Easy to relax later |
+| 6   | Password-protected public links   | Ship in Phase 6                                                                                                                                         |
+| 7   | Share notification emails         | Phase 8, via Resend                                                                                                                                     |
+| 8   | Original file retention on delete | Soft delete, purged from R2 after 30 days                                                                                                               |
 
 Decision 5 is the one worth confirming early — an open-signup drive backed by
 your R2 bill is a different product than an invite-only family drive, and it

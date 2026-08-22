@@ -1,7 +1,8 @@
 import { generateThumbnail } from '~/utils/thumbnail'
 import type { UploadTicket } from '~~/shared/types'
 
-export type UploadState = 'queued' | 'thumbnailing' | 'uploading' | 'finalising' | 'done' | 'error' | 'cancelled'
+export type UploadState =
+  'queued' | 'thumbnailing' | 'uploading' | 'finalising' | 'done' | 'error' | 'cancelled'
 
 export interface UploadItem {
   id: string
@@ -21,12 +22,13 @@ export function useUploader() {
   const items = useState<UploadItem[]>('upload-queue', () => [])
   const controllers = new Map<string, XMLHttpRequest>()
 
-  const active = computed(() => items.value.filter(i =>
-    i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled'))
+  const active = computed(() =>
+    items.value.filter((i) => i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled'),
+  )
   const isUploading = computed(() => active.value.length > 0)
 
   function enqueue(files: File[] | FileList, folderId: string, opts: { shareToken?: string } = {}) {
-    const added: UploadItem[] = Array.from(files).map(file => ({
+    const added: UploadItem[] = Array.from(files).map((file) => ({
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       file,
       folderId,
@@ -42,17 +44,18 @@ export function useUploader() {
   }
 
   async function pump() {
-    const running = items.value.filter(i =>
-      i.state === 'thumbnailing' || i.state === 'uploading' || i.state === 'finalising').length
+    const running = items.value.filter(
+      (i) => i.state === 'thumbnailing' || i.state === 'uploading' || i.state === 'finalising',
+    ).length
     const slots = MAX_CONCURRENT - running
     if (slots <= 0) return
 
-    const next = items.value.filter(i => i.state === 'queued').slice(0, slots)
+    const next = items.value.filter((i) => i.state === 'queued').slice(0, slots)
     await Promise.all(next.map(run))
   }
 
   function patch(id: string, p: Partial<UploadItem>) {
-    items.value = items.value.map(i => (i.id === id ? { ...i, ...p } : i))
+    items.value = items.value.map((i) => (i.id === id ? { ...i, ...p } : i))
   }
 
   async function run(item: UploadItem) {
@@ -82,8 +85,9 @@ export function useUploader() {
 
       // 3. the bytes, straight to R2
       patch(item.id, { state: 'uploading' })
-      await putWithProgress(item.id, ticket.uploadUrl, item.file, ticket.headers,
-        pct => patch(item.id, { progress: pct }))
+      await putWithProgress(item.id, ticket.uploadUrl, item.file, ticket.headers, (pct) =>
+        patch(item.id, { progress: pct }),
+      )
 
       // 4. thumbnail, if we managed to make one
       let hasPreview = false
@@ -95,8 +99,7 @@ export function useUploader() {
           const t = await $fetch<UploadTicket>(previewPath, { method: 'POST' })
           await putWithProgress(item.id, t.uploadUrl, thumb.blob, t.headers)
           hasPreview = true
-        }
-        catch (err) {
+        } catch (err) {
           console.warn('[upload] preview upload failed', err)
         }
       }
@@ -109,21 +112,21 @@ export function useUploader() {
       await $fetch(completePath, {
         method: 'POST',
         body: {
-          width: thumb.width, height: thumb.height,
-          durationSeconds: thumb.durationSeconds, hasPreview,
+          width: thumb.width,
+          height: thumb.height,
+          durationSeconds: thumb.durationSeconds,
+          hasPreview,
         },
       })
 
       patch(item.id, { state: 'done', progress: 100 })
-    }
-    catch (err: any) {
+    } catch (err: any) {
       if (item.state === 'cancelled') return
       patch(item.id, {
         state: 'error',
         error: err?.data?.message ?? err?.message ?? 'Upload failed',
       })
-    }
-    finally {
+    } finally {
       controllers.delete(item.id)
       void pump()
     }
@@ -134,7 +137,10 @@ export function useUploader() {
    * cross-browser upload progress signal.
    */
   function putWithProgress(
-    id: string, url: string, body: Blob, headers: Record<string, string>,
+    id: string,
+    url: string,
+    body: Blob,
+    headers: Record<string, string>,
     onProgress?: (pct: number) => void,
   ): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -145,9 +151,10 @@ export function useUploader() {
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
       }
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(new Error(`Storage rejected the upload (HTTP ${xhr.status})`)))
+      xhr.onload = () =>
+        xhr.status >= 200 && xhr.status < 300
+          ? resolve()
+          : reject(new Error(`Storage rejected the upload (HTTP ${xhr.status})`))
       xhr.onerror = () => reject(new Error('Network error during upload'))
       xhr.onabort = () => reject(new Error('Cancelled'))
       xhr.send(body)
@@ -160,8 +167,9 @@ export function useUploader() {
   }
 
   function clearFinished() {
-    items.value = items.value.filter(i =>
-      i.state !== 'done' && i.state !== 'cancelled' && i.state !== 'error')
+    items.value = items.value.filter(
+      (i) => i.state !== 'done' && i.state !== 'cancelled' && i.state !== 'error',
+    )
   }
 
   return { items, active, isUploading, enqueue, cancel, clearFinished }

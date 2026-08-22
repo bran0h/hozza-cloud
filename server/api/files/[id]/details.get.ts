@@ -12,14 +12,22 @@ export default defineEventHandler(async (event) => {
 
   const { data: file } = await db
     .from('files')
-    .select('id, folder_id, owner_id, name, extension, mime_type, size_bytes, checksum, status, width, height, duration_seconds, preview_status, preview_updated_at, created_at, updated_at')
-    .eq('id', fileId).is('deleted_at', null).maybeSingle()
+    .select(
+      'id, folder_id, owner_id, name, extension, mime_type, size_bytes, checksum, status, width, height, duration_seconds, preview_status, preview_updated_at, created_at, updated_at',
+    )
+    .eq('id', fileId)
+    .is('deleted_at', null)
+    .maybeSingle()
 
   if (!file) throw createError({ statusCode: 404, message: 'File not found' })
   const permission = await requireFolderRead(event, file.folder_id)
 
   const [{ data: owner }, { data: folder }] = await Promise.all([
-    db.from('profiles').select('id, email, full_name, avatar_url').eq('id', file.owner_id).maybeSingle(),
+    db
+      .from('profiles')
+      .select('id, email, full_name, avatar_url')
+      .eq('id', file.owner_id)
+      .maybeSingle(),
     db.from('folders').select('id, name, ancestor_ids').eq('id', file.folder_id).maybeSingle(),
   ])
 

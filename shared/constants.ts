@@ -18,20 +18,30 @@ export const PRESIGN_TTL = {
  * from a domain you control is stored XSS — the file runs script in your origin.
  */
 export const INLINE_SAFE_MIME = new Set([
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif',
-  'video/mp4', 'video/webm',
-  'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/mp4',
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'video/mp4',
+  'video/webm',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/wav',
+  'audio/mp4',
   'application/pdf',
   'text/plain',
 ])
 
 /** Types the browser can decode well enough to produce a thumbnail from. */
 export const THUMBNAILABLE_IMAGE = new Set([
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif',
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
 ])
-export const THUMBNAILABLE_VIDEO = new Set([
-  'video/mp4', 'video/webm', 'video/quicktime',
-])
+export const THUMBNAILABLE_VIDEO = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
 
 export function isThumbnailable(mime: string): boolean {
   return THUMBNAILABLE_IMAGE.has(mime) || THUMBNAILABLE_VIDEO.has(mime)

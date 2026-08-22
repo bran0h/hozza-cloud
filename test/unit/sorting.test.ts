@@ -2,13 +2,37 @@ import { describe, expect, it } from 'vitest'
 import { type SortKey, sortItems } from '~/composables/useDrivePrefs'
 
 const files = [
-  { name: 'b 10.txt', owner: { full_name: 'Zoe', email: 'z@x.test' }, mime_type: 'text/plain', extension: 'txt', size_bytes: 300, created_at: '2026-01-03T00:00:00Z', updated_at: '2026-02-01T00:00:00Z' },
-  { name: 'A first.png', owner: { full_name: null, email: 'anna@x.test' }, mime_type: 'image/png', extension: 'png', size_bytes: 100, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-03-01T00:00:00Z' },
-  { name: 'b 9.txt', owner: { full_name: 'Mia', email: 'm@x.test' }, mime_type: 'text/plain', extension: 'txt', size_bytes: 200, created_at: '2026-01-02T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+  {
+    name: 'b 10.txt',
+    owner: { full_name: 'Zoe', email: 'z@x.test' },
+    mime_type: 'text/plain',
+    extension: 'txt',
+    size_bytes: 300,
+    created_at: '2026-01-03T00:00:00Z',
+    updated_at: '2026-02-01T00:00:00Z',
+  },
+  {
+    name: 'A first.png',
+    owner: { full_name: null, email: 'anna@x.test' },
+    mime_type: 'image/png',
+    extension: 'png',
+    size_bytes: 100,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-03-01T00:00:00Z',
+  },
+  {
+    name: 'b 9.txt',
+    owner: { full_name: 'Mia', email: 'm@x.test' },
+    mime_type: 'text/plain',
+    extension: 'txt',
+    size_bytes: 200,
+    created_at: '2026-01-02T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  },
 ]
 
 const names = (key: SortKey, dir: 'asc' | 'desc' = 'asc') =>
-  sortItems(files, key, dir).map(f => f.name)
+  sortItems(files, key, dir).map((f) => f.name)
 
 describe('sortItems', () => {
   it('sorts names naturally, so 9 comes before 10', () => {
@@ -48,20 +72,30 @@ describe('sortItems', () => {
       { name: 'has.txt', owner: { full_name: 'Bea', email: 'b@x.test' } },
       { name: 'none.txt' },
     ]
-    expect(sortItems(mixed, 'owner', 'asc').map(f => f.name)).toEqual(['none.txt', 'has.txt'])
+    expect(sortItems(mixed, 'owner', 'asc').map((f) => f.name)).toEqual(['none.txt', 'has.txt'])
   })
 
   it('breaks ties on name so order never depends on fetch order', () => {
     const tied = [
-      { name: 'zebra.txt', size_bytes: 5, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
-      { name: 'apple.txt', size_bytes: 5, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+      {
+        name: 'zebra.txt',
+        size_bytes: 5,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      {
+        name: 'apple.txt',
+        size_bytes: 5,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
     ]
-    expect(sortItems(tied, 'size', 'asc').map(f => f.name)).toEqual(['apple.txt', 'zebra.txt'])
+    expect(sortItems(tied, 'size', 'asc').map((f) => f.name)).toEqual(['apple.txt', 'zebra.txt'])
   })
 
   it('does not mutate the input array', () => {
-    const before = files.map(f => f.name)
+    const before = files.map((f) => f.name)
     sortItems(files, 'size', 'desc')
-    expect(files.map(f => f.name)).toEqual(before)
+    expect(files.map((f) => f.name)).toEqual(before)
   })
 })

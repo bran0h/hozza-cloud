@@ -20,7 +20,11 @@ export default defineEventHandler(async (event) => {
 
   const db = adminDb(event)
   const { data: file } = await db
-    .from('files').select('id, folder_id, owner_id').eq('id', fileId).is('deleted_at', null).single()
+    .from('files')
+    .select('id, folder_id, owner_id')
+    .eq('id', fileId)
+    .is('deleted_at', null)
+    .single()
 
   if (!file) throw createError({ statusCode: 404, message: 'File not found' })
   if (file.owner_id !== user.id) throw createError({ statusCode: 403, message: 'Not your upload' })

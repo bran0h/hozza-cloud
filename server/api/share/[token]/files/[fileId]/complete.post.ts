@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
   requireUploadShare(share)
 
   const file = await assertFileInShare(event, share, fileId)
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   // Same verification as the signed-in path: the client does not get to assert
   // that an upload happened.
@@ -26,14 +26,19 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, message: 'Uploaded object is missing or the wrong size' })
   }
 
-  const { data, error } = await db.from('files').update({
-    status: 'ready',
-    width: body.width ?? null,
-    height: body.height ?? null,
-    duration_seconds: body.durationSeconds ?? null,
-    preview_status: body.hasPreview ? 'ready' : 'unsupported',
-    preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
-  }).eq('id', fileId).select('id, name, status').single()
+  const { data, error } = await db
+    .from('files')
+    .update({
+      status: 'ready',
+      width: body.width ?? null,
+      height: body.height ?? null,
+      duration_seconds: body.durationSeconds ?? null,
+      preview_status: body.hasPreview ? 'ready' : 'unsupported',
+      preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
+    })
+    .eq('id', fileId)
+    .select('id, name, status')
+    .single()
 
   if (error) throw mapDbError(error)
   return data

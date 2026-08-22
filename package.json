@@ -22,7 +22,10 @@
     "db:types": "sh -c 'set -a; [ -f .env ] && . ./.env; set +a; sh database/gen-types.sh'",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:doctor": "tsx --env-file-if-exists=.env database/cli.ts db:doctor"
+    "db:doctor": "tsx --env-file-if-exists=.env database/cli.ts db:doctor",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1116.0",
@@ -44,8 +47,11 @@
     "@vue/test-utils": "^2.4.11",
     "eslint": "^10.9.0",
     "happy-dom": "^20.11.6",
+    "husky": "^9.1.7",
     "kysely": "^0.29.5",
+    "lint-staged": "^17.3.0",
     "pg": "^8.23.0",
+    "prettier": "^3.9.6",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3",
     "vitest": "^4.1.11",
@@ -59,6 +65,14 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "unrs-resolver"
+    ]
+  },
+  "lint-staged": {
+    "*.{ts,js,mjs,vue,json,md,css}": [
+      "prettier --write"
+    ],
+    "*.{ts,js,mjs,vue}": [
+      "eslint --fix"
     ]
   }
 }

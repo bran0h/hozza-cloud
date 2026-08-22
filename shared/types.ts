@@ -67,10 +67,10 @@ export interface FileRow {
 /** Response shape of the public-share listing endpoints. */
 export interface ShareListing {
   permission: 'read' | 'upload'
-  folder: { id: string, name: string, parentId: string | null }
-  breadcrumbs: Array<{ id: string, name: string }>
+  folder: { id: string; name: string; parentId: string | null }
+  breadcrumbs: Array<{ id: string; name: string }>
   isRoot: boolean
   folders: FolderRow[]
   files: FileRow[]
-  share: { permission: 'read' | 'upload', expiresAt: string | null }
+  share: { permission: 'read' | 'upload'; expiresAt: string | null }
 }

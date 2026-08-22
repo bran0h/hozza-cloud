@@ -15,7 +15,7 @@ const Body = z.object({
  */
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   if (!body.folderIds.length && !body.fileIds.length) {
     throw createError({ statusCode: 400, message: 'Nothing to delete' })
@@ -23,21 +23,23 @@ export default defineEventHandler(async (event) => {
 
   const db = adminDb(event)
   const now = new Date().toISOString()
-  const skipped: Array<{ id: string, reason: string }> = []
+  const skipped: Array<{ id: string; reason: string }> = []
 
   // ── folders ───────────────────────────────────────────────────────────────
   const folderIdsToDelete: string[] = []
   if (body.folderIds.length) {
     const { data: folders } = await db
-      .from('folders').select('id, parent_id')
-      .in('id', body.folderIds).is('deleted_at', null)
+      .from('folders')
+      .select('id, parent_id')
+      .in('id', body.folderIds)
+      .is('deleted_at', null)
 
     for (const f of folders ?? []) {
       if (f.parent_id === null) {
         skipped.push({ id: f.id, reason: 'the root folder cannot be deleted' })
         continue
       }
-      if (await folderPermission(event, f.id) !== 'owner') {
+      if ((await folderPermission(event, f.id)) !== 'owner') {
         skipped.push({ id: f.id, reason: 'not allowed' })
         continue
       }
@@ -49,7 +51,9 @@ export default defineEventHandler(async (event) => {
   let subtreeIds = [...folderIdsToDelete]
   if (folderIdsToDelete.length) {
     const { data: descendants } = await db
-      .from('folders').select('id, ancestor_ids').is('deleted_at', null)
+      .from('folders')
+      .select('id, ancestor_ids')
+      .is('deleted_at', null)
       .overlaps('ancestor_ids', folderIdsToDelete)
     subtreeIds = [...new Set([...subtreeIds, ...(descendants ?? []).map((d: any) => d.id)])]
   }
@@ -58,8 +62,10 @@ export default defineEventHandler(async (event) => {
   const fileIdsToDelete: string[] = []
   if (body.fileIds.length) {
     const { data: files } = await db
-      .from('files').select('id, folder_id, owner_id')
-      .in('id', body.fileIds).is('deleted_at', null)
+      .from('files')
+      .select('id, folder_id, owner_id')
+      .in('id', body.fileIds)
+      .is('deleted_at', null)
 
     // One permission lookup per distinct folder, not per file.
     const permCache = new Map<string, string | null>()
@@ -75,7 +81,11 @@ export default defineEventHandler(async (event) => {
   }
 
   if (subtreeIds.length) {
-    await db.from('files').update({ deleted_at: now }).in('folder_id', subtreeIds).is('deleted_at', null)
+    await db
+      .from('files')
+      .update({ deleted_at: now })
+      .in('folder_id', subtreeIds)
+      .is('deleted_at', null)
     await db.from('folders').update({ deleted_at: now }).in('id', subtreeIds)
   }
   if (fileIdsToDelete.length) {

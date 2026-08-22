@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import {
-  MAX_FILE_NAME_LENGTH, PRESIGN_TTL, extensionOf, isThumbnailable, resolveMimeType,
+  MAX_FILE_NAME_LENGTH,
+  PRESIGN_TTL,
+  extensionOf,
+  isThumbnailable,
+  resolveMimeType,
 } from '~~/shared/constants'
 import { formatBytes } from '~~/shared/format'
 import type { UploadTicket } from '~~/shared/types'
@@ -19,7 +23,7 @@ const Body = z.object({
 export default defineEventHandler(async (event): Promise<UploadTicket> => {
   const user = await requireUser(event)
   const folderId = getRouterParam(event, 'id')!
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
 
   await requireFolderWrite(event, folderId)
 
@@ -35,7 +39,10 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
 
   const db = adminDb(event)
   const { data: profile } = await db
-    .from('profiles').select('quota_bytes, used_bytes').eq('id', user.id).single()
+    .from('profiles')
+    .select('quota_bytes, used_bytes')
+    .eq('id', user.id)
+    .single()
 
   if (profile && Number(profile.used_bytes) + body.sizeBytes > Number(profile.quota_bytes)) {
     const left = Number(profile.quota_bytes) - Number(profile.used_bytes)

@@ -47,7 +47,7 @@ export function useDrivePrefs() {
 
 interface Sortable {
   name: string
-  owner?: { full_name?: string | null, email?: string | null } | null
+  owner?: { full_name?: string | null; email?: string | null } | null
   size_bytes?: string | number
   mime_type?: string
   extension?: string | null
@@ -92,8 +92,10 @@ function compare<T extends Sortable>(a: T, b: T, key: SortKey): number {
     return (av ?? 0) - (bv ?? 0)
   }
   if (key === 'modified') {
-    return Date.parse(a.updated_at ?? a.created_at ?? '')
-      - Date.parse(b.updated_at ?? b.created_at ?? '')
+    return (
+      Date.parse(a.updated_at ?? a.created_at ?? '') -
+      Date.parse(b.updated_at ?? b.created_at ?? '')
+    )
   }
   return collator.compare(a.name, b.name)
 }

@@ -22,8 +22,7 @@ export async function generateThumbnail(file: File): Promise<ThumbResult> {
   try {
     if (THUMBNAILABLE_IMAGE.has(file.type)) return await imageThumb(file)
     if (THUMBNAILABLE_VIDEO.has(file.type)) return await videoThumb(file)
-  }
-  catch (err) {
+  } catch (err) {
     console.warn('[thumbnail] generation failed for', file.name, err)
   }
   return EMPTY
@@ -40,8 +39,9 @@ async function toWebp(canvas: OffscreenCanvas | HTMLCanvasElement): Promise<Blob
   }
   return new Promise((resolve, reject) => {
     ;(canvas as HTMLCanvasElement).toBlob(
-      b => (b ? resolve(b) : reject(new Error('toBlob returned null'))),
-      'image/webp', 0.8,
+      (b) => (b ? resolve(b) : reject(new Error('toBlob returned null'))),
+      'image/webp',
+      0.8,
     )
   })
 }
@@ -61,9 +61,13 @@ async function imageThumb(file: File): Promise<ThumbResult> {
     const canvas = makeCanvas(w, h)
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
     ctx.drawImage(bmp, 0, 0, w, h)
-    return { blob: await toWebp(canvas), width: bmp.width, height: bmp.height, durationSeconds: null }
-  }
-  finally {
+    return {
+      blob: await toWebp(canvas),
+      width: bmp.width,
+      height: bmp.height,
+      durationSeconds: null,
+    }
+  } finally {
     bmp.close()
   }
 }
@@ -93,8 +97,7 @@ async function videoThumb(file: File): Promise<ThumbResult> {
       height: video.videoHeight,
       durationSeconds: Number.isFinite(video.duration) ? video.duration : null,
     }
-  }
-  finally {
+  } finally {
     URL.revokeObjectURL(url)
     video.src = ''
   }

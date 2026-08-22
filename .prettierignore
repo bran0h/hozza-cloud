@@ -1,0 +1,7 @@
+.nuxt
+.output
+node_modules
+dist
+pnpm-lock.yaml
+# Generated from the live schema by `pnpm db:types`
+types/database.types.ts

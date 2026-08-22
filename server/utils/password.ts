@@ -2,7 +2,9 @@ import { randomBytes, scrypt as _scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 
 const scrypt = promisify(_scrypt) as (
-  password: string, salt: Buffer, keylen: number,
+  password: string,
+  salt: Buffer,
+  keylen: number,
 ) => Promise<Buffer>
 
 const KEY_LEN = 64

@@ -7,8 +7,14 @@ import type { PostgrestError } from '@supabase/supabase-js'
 export function mapDbError(error: PostgrestError): ReturnType<typeof createError> {
   // 23505 unique_violation
   if (error.code === '23505') {
-    if (error.message.includes('folders_unique_name') || error.message.includes('files_unique_name')) {
-      return createError({ statusCode: 409, message: 'Something with that name already exists here' })
+    if (
+      error.message.includes('folders_unique_name') ||
+      error.message.includes('files_unique_name')
+    ) {
+      return createError({
+        statusCode: 409,
+        message: 'Something with that name already exists here',
+      })
     }
     if (error.message.includes('folders_one_root')) {
       return createError({ statusCode: 409, message: 'You already have a root folder' })

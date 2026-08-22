@@ -25,7 +25,8 @@ export interface ResolvedShare {
  * enumerate which tokens once existed.
  */
 export async function resolveShare(event: H3Event, token: string): Promise<ResolvedShare> {
-  if (!token || token.length > 128) throw createError({ statusCode: 404, message: 'Link not found' })
+  if (!token || token.length > 128)
+    throw createError({ statusCode: 404, message: 'Link not found' })
 
   const { data: share } = await adminDb(event)
     .from('folder_shares')
@@ -85,11 +86,7 @@ export async function assertFolderInShare(
 }
 
 /** Same check for a file, via the folder it lives in. */
-export async function assertFileInShare(
-  event: H3Event,
-  share: ResolvedShare,
-  fileId: string,
-) {
+export async function assertFileInShare(event: H3Event, share: ResolvedShare, fileId: string) {
   const { data: file } = await adminDb(event)
     .from('files')
     .select('id, folder_id, name, mime_type, status, preview_status, owner_id, size_bytes')

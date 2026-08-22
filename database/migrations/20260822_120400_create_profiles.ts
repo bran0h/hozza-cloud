@@ -1,16 +1,17 @@
 import { type Kysely, sql } from 'kysely'
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await db.schema.createTable('profiles')
-    .addColumn('id', 'uuid', c => c.primaryKey())
-    .addColumn('email', sql`citext`, c => c.notNull().unique())
+  await db.schema
+    .createTable('profiles')
+    .addColumn('id', 'uuid', (c) => c.primaryKey())
+    .addColumn('email', sql`citext`, (c) => c.notNull().unique())
     .addColumn('full_name', 'text')
     .addColumn('avatar_url', 'text')
-    .addColumn('role', sql`user_role`, c => c.notNull().defaultTo(sql`'user'::user_role`))
-    .addColumn('quota_bytes', 'bigint', c => c.notNull().defaultTo(sql`21474836480`)) // 20 GiB
-    .addColumn('used_bytes', 'bigint', c => c.notNull().defaultTo(0))
-    .addColumn('created_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
-    .addColumn('updated_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
+    .addColumn('role', sql`user_role`, (c) => c.notNull().defaultTo(sql`'user'::user_role`))
+    .addColumn('quota_bytes', 'bigint', (c) => c.notNull().defaultTo(sql`21474836480`)) // 20 GiB
+    .addColumn('used_bytes', 'bigint', (c) => c.notNull().defaultTo(0))
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
     .execute()
 
   // FK to auth.users is added separately: it is the one dependency on Supabase's

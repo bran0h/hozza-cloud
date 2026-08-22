@@ -6,6 +6,21 @@ export interface ShareOptions {
   password: string
 }
 
+/** Mirrors the server's `z.string().min(4)` on share passwords. */
+export const MIN_SHARE_PASSWORD = 4
+
+/**
+ * Returns the reason the options cannot be submitted, or null when they can.
+ * Catching this in the dialog means the user sees which field is wrong instead
+ * of a rejected request after the fact.
+ */
+export function validateShareOptions(o: ShareOptions): string | null {
+  if (o.usePassword && o.password && o.password.length < MIN_SHARE_PASSWORD) {
+    return `Password must be at least ${MIN_SHARE_PASSWORD} characters`
+  }
+  return null
+}
+
 export function emptyShareOptions(): ShareOptions {
   return { permission: 'read', useExpiry: false, expiresAt: null, usePassword: false, password: '' }
 }

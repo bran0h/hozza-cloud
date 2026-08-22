@@ -9,23 +9,35 @@ export default defineEventHandler(async (event) => {
   const { data: folder } = await db
     .from('folders')
     .select('id, name, parent_id, owner_id, ancestor_ids, depth, created_at, updated_at')
-    .eq('id', folderId).is('deleted_at', null).maybeSingle()
+    .eq('id', folderId)
+    .is('deleted_at', null)
+    .maybeSingle()
 
   if (!folder) throw createError({ statusCode: 404, message: 'Folder not found' })
 
   const [{ data: owner }, { data: sizeRows }, { count: subfolderCount }] = await Promise.all([
-    db.from('profiles').select('id, email, full_name, avatar_url').eq('id', folder.owner_id).maybeSingle(),
+    db
+      .from('profiles')
+      .select('id, email, full_name, avatar_url')
+      .eq('id', folder.owner_id)
+      .maybeSingle(),
     rlsDb.rpc('folder_size', { p_folder_id: folderId }),
-    db.from('folders').select('id', { count: 'exact', head: true })
-      .eq('parent_id', folderId).is('deleted_at', null),
+    db
+      .from('folders')
+      .select('id', { count: 'exact', head: true })
+      .eq('parent_id', folderId)
+      .is('deleted_at', null),
   ])
 
   // Only the owner may learn how a folder is shared; a recipient seeing the
   // count would leak that other people have access.
   let shareCount: number | null = null
   if (permission === 'owner') {
-    const { count } = await db.from('folder_shares').select('id', { count: 'exact', head: true })
-      .eq('folder_id', folderId).is('revoked_at', null)
+    const { count } = await db
+      .from('folder_shares')
+      .select('id', { count: 'exact', head: true })
+      .eq('folder_id', folderId)
+      .is('revoked_at', null)
     shareCount = count ?? 0
   }
 

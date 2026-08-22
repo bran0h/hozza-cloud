@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import {
-  MAX_FILE_NAME_LENGTH, PRESIGN_TTL, extensionOf, isThumbnailable, resolveMimeType,
+  MAX_FILE_NAME_LENGTH,
+  PRESIGN_TTL,
+  extensionOf,
+  isThumbnailable,
+  resolveMimeType,
 } from '~~/shared/constants'
 import { formatBytes } from '~~/shared/format'
 import type { UploadTicket } from '~~/shared/types'
@@ -22,17 +26,23 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
   const share = await resolveShare(event, token)
   requireUploadShare(share)
 
-  const body = Body.parse(await readBody(event))
+  const body = await parseBody(event, Body)
   await assertFolderInShare(event, share, body.folderId)
 
   const maxUpload = await getSetting(event, 'max_upload_bytes')
   if (body.sizeBytes > maxUpload) {
-    throw createError({ statusCode: 413, message: `File is larger than the ${formatBytes(maxUpload)} limit` })
+    throw createError({
+      statusCode: 413,
+      message: `File is larger than the ${formatBytes(maxUpload)} limit`,
+    })
   }
 
   const db = adminDb(event)
   const { data: profile } = await db
-    .from('profiles').select('quota_bytes, used_bytes').eq('id', share.createdBy).single()
+    .from('profiles')
+    .select('quota_bytes, used_bytes')
+    .eq('id', share.createdBy)
+    .single()
 
   if (profile && Number(profile.used_bytes) + body.sizeBytes > Number(profile.quota_bytes)) {
     throw createError({ statusCode: 507, message: 'This drive is full' })
@@ -41,16 +51,20 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
   const mimeType = resolveMimeType(body.name, body.mimeType)
   const name = await uniqueNameInFolder(db, body.folderId, body.name)
 
-  const { data: file, error } = await db.from('files').insert({
-    folder_id: body.folderId,
-    owner_id: share.createdBy,
-    name,
-    extension: extensionOf(name),
-    mime_type: mimeType,
-    size_bytes: body.sizeBytes,
-    status: 'pending',
-    preview_status: isThumbnailable(mimeType) ? 'pending' : 'none',
-  }).select('id').single()
+  const { data: file, error } = await db
+    .from('files')
+    .insert({
+      folder_id: body.folderId,
+      owner_id: share.createdBy,
+      name,
+      extension: extensionOf(name),
+      mime_type: mimeType,
+      size_bytes: body.sizeBytes,
+      status: 'pending',
+      preview_status: isThumbnailable(mimeType) ? 'pending' : 'none',
+    })
+    .select('id')
+    .single()
 
   if (error) throw mapDbError(error)
 
@@ -62,5 +76,10 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
   })
 
   await audit(event, 'share.upload', 'share', share.id, { fileId: file.id, name })
-  return { fileId: file.id, uploadUrl, headers: { 'content-type': mimeType }, expiresIn: PRESIGN_TTL.upload }
+  return {
+    fileId: file.id,
+    uploadUrl,
+    headers: { 'content-type': mimeType },
+    expiresIn: PRESIGN_TTL.upload,
+  }
 })

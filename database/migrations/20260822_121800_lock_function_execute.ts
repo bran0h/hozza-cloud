@@ -28,7 +28,9 @@ const AUTHENTICATED_NEEDS = [
 ]
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await sql`revoke all on all functions in schema public from public, anon, authenticated`.execute(db)
+  await sql`revoke all on all functions in schema public from public, anon, authenticated`.execute(
+    db,
+  )
 
   for (const fn of AUTHENTICATED_NEEDS) {
     await sql.raw(`grant execute on function ${fn} to authenticated`).execute(db)

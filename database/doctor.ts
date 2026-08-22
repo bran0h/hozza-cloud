@@ -30,9 +30,15 @@ const c = {
   bold: (s: string) => `\x1b[1m${s}\x1b[0m`,
 }
 
-function r2(): { client: S3Client, bucket: string } {
-  const { NUXT_R2_ACCOUNT_ID, NUXT_R2_ACCESS_KEY_ID, NUXT_R2_SECRET_ACCESS_KEY, NUXT_R2_BUCKET } = process.env
-  if (!NUXT_R2_ACCOUNT_ID || !NUXT_R2_ACCESS_KEY_ID || !NUXT_R2_SECRET_ACCESS_KEY || !NUXT_R2_BUCKET) {
+function r2(): { client: S3Client; bucket: string } {
+  const { NUXT_R2_ACCOUNT_ID, NUXT_R2_ACCESS_KEY_ID, NUXT_R2_SECRET_ACCESS_KEY, NUXT_R2_BUCKET } =
+    process.env
+  if (
+    !NUXT_R2_ACCOUNT_ID ||
+    !NUXT_R2_ACCESS_KEY_ID ||
+    !NUXT_R2_SECRET_ACCESS_KEY ||
+    !NUXT_R2_BUCKET
+  ) {
     throw new Error('R2 environment is not configured — see .env.example')
   }
   return {
@@ -40,7 +46,10 @@ function r2(): { client: S3Client, bucket: string } {
     client: new S3Client({
       region: 'auto',
       endpoint: `https://${NUXT_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-      credentials: { accessKeyId: NUXT_R2_ACCESS_KEY_ID, secretAccessKey: NUXT_R2_SECRET_ACCESS_KEY },
+      credentials: {
+        accessKeyId: NUXT_R2_ACCESS_KEY_ID,
+        secretAccessKey: NUXT_R2_SECRET_ACCESS_KEY,
+      },
     }),
   }
 }
@@ -49,8 +58,7 @@ async function exists(client: S3Client, bucket: string, key: string): Promise<bo
   try {
     await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
     return true
-  }
-  catch (err: any) {
+  } catch (err: any) {
     if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NotFound') return false
     throw err
   }
@@ -73,7 +81,9 @@ export async function doctor(db: Kysely<any>, fix: boolean) {
   for (const row of rows) {
     if (await exists(client, bucket, `files/${row.id}/original`)) continue
     orphans.push(row)
-    console.log(`  ${c.red('missing')} ${row.name} ${c.dim(`(${row.status}${row.trashed ? ', trashed' : ''}, ${row.email})`)}`)
+    console.log(
+      `  ${c.red('missing')} ${row.name} ${c.dim(`(${row.status}${row.trashed ? ', trashed' : ''}, ${row.email})`)}`,
+    )
   }
 
   if (!orphans.length) {
@@ -81,8 +91,10 @@ export async function doctor(db: Kysely<any>, fix: boolean) {
     return
   }
 
-  const live = orphans.filter(o => !o.trashed)
-  console.log(`\n  ${orphans.length} orphaned row(s), ${live.length} of them still visible in the UI`)
+  const live = orphans.filter((o) => !o.trashed)
+  console.log(
+    `\n  ${orphans.length} orphaned row(s), ${live.length} of them still visible in the UI`,
+  )
 
   if (!fix) {
     console.log(c.yellow('\n  Run with --fix to remove them. Nothing was changed.'))
@@ -91,15 +103,16 @@ export async function doctor(db: Kysely<any>, fix: boolean) {
 
   // Hard-delete: a soft delete would leave them in the trash pretending to be
   // restorable, and there is nothing behind them to restore.
-  const ids = orphans.map(o => o.id)
+  const ids = orphans.map((o) => o.id)
   await sql`delete from public.files where id = any(${ids}::uuid[])`.execute(db)
 
   // Best-effort thumbnail cleanup for rows we just dropped.
   for (const id of ids) {
     try {
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `files/${id}/thumb.webp` }))
+    } catch {
+      /* already gone */
     }
-    catch { /* already gone */ }
   }
 
   console.log(c.green(`\n  Removed ${ids.length} orphaned row(s).`))

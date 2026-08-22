@@ -12,7 +12,7 @@ const props = defineProps<{
     file_count?: number
     preview_status?: string
     status?: string
-    owner?: { full_name?: string | null, email?: string | null, avatar_url?: string | null } | null
+    owner?: { full_name?: string | null; email?: string | null; avatar_url?: string | null } | null
     created_at: string
     updated_at: string
   }
@@ -20,19 +20,22 @@ const props = defineProps<{
   selected?: boolean
 }>()
 
-defineEmits<{ open: [], select: [MouseEvent], contextmenu: [MouseEvent] }>()
+defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
 
 const { resolve } = useIcons()
 const failed = ref(false)
 
 const isFolder = computed(() => props.kind === 'folder')
 const hasThumb = computed(() => props.item.preview_status === 'ready')
-const iconUrl = computed(() => isFolder.value
-  ? '/icons/filetypes/folder.svg'
-  : resolve(props.item.mime_type ?? '', props.item.extension ?? null))
+const iconUrl = computed(() =>
+  isFolder.value
+    ? '/icons/filetypes/folder.svg'
+    : resolve(props.item.mime_type ?? '', props.item.extension ?? null),
+)
 
 const typeLabel = computed(() => {
-  if (!isFolder.value) return formatFileType(props.item.mime_type ?? '', props.item.extension ?? null)
+  if (!isFolder.value)
+    return formatFileType(props.item.mime_type ?? '', props.item.extension ?? null)
   const n = props.item.file_count ?? 0
   return n ? `Folder · ${n} file${n === 1 ? '' : 's'}` : 'Folder'
 })
@@ -41,8 +44,7 @@ const typeLabel = computed(() => {
 // public.folder_child_sizes.
 const sizeLabel = computed(() => formatBytes(props.item.size_bytes ?? 0))
 const isPending = computed(() => props.item.status === 'pending')
-const ownerLabel = computed(() =>
-  props.item.owner?.full_name || props.item.owner?.email || '—')
+const ownerLabel = computed(() => props.item.owner?.full_name || props.item.owner?.email || '—')
 </script>
 
 <template>
@@ -67,13 +69,7 @@ const ownerLabel = computed(() =>
         decoding="async"
         @error="failed = true"
       >
-      <img
-        v-else
-        :src="iconUrl"
-        :alt="''"
-        class="icon"
-        aria-hidden="true"
-      >
+      <img v-else :src="iconUrl" :alt="''" class="icon" aria-hidden="true" >
       <NEllipsis class="label">
         {{ item.name }}
       </NEllipsis>
@@ -84,10 +80,7 @@ const ownerLabel = computed(() =>
       </NText>
     </div>
     <div class="cell owner">
-      <NTooltip
-        v-if="item.owner?.email"
-        :delay="500"
-      >
+      <NTooltip v-if="item.owner?.email" :delay="500">
         <template #trigger>
           <NText depth="3">
             {{ ownerLabel }}
@@ -95,10 +88,7 @@ const ownerLabel = computed(() =>
         </template>
         {{ item.owner.email }}
       </NTooltip>
-      <NText
-        v-else
-        depth="3"
-      >
+      <NText v-else depth="3">
         {{ ownerLabel }}
       </NText>
     </div>
@@ -132,37 +122,89 @@ const ownerLabel = computed(() =>
   user-select: none;
   -webkit-user-select: none;
   border: 1px solid transparent;
-  transition: background-color .12s, border-color .12s;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
 }
-.row:hover { background: rgba(128, 128, 128, .08); }
-.row:focus-visible { outline: 2px solid #3b82f6; outline-offset: -2px; }
-.row.selected { border-color: #3b82f6; background: rgba(59, 130, 246, .08); }
-.row.pending { opacity: .6; }
+.row:hover {
+  background: rgba(128, 128, 128, 0.08);
+}
+.row:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: -2px;
+}
+.row.selected {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.08);
+}
+.row.pending {
+  opacity: 0.6;
+}
 
-.cell { min-width: 0; font-size: 13px; }
-.name { display: flex; align-items: center; gap: 10px; }
-.icon, .thumb { width: 24px; height: 24px; flex: none; }
-.thumb { object-fit: cover; border-radius: 4px; }
-.size { text-align: right; font-variant-numeric: tabular-nums; }
-.owner { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.date { font-variant-numeric: tabular-nums; }
+.cell {
+  min-width: 0;
+  font-size: 13px;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.icon,
+.thumb {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.thumb {
+  object-fit: cover;
+  border-radius: 4px;
+}
+.size {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.owner {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.date {
+  font-variant-numeric: tabular-nums;
+}
 
 /* Drop the least useful columns first as the viewport narrows, rather than
    letting the name — the only column you actually navigate by — get crushed. */
 @media (max-width: 1300px) {
-  .row { grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px; }
-  .date:last-child { display: none; }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 120px 140px 88px 150px;
+  }
+  .date:last-child {
+    display: none;
+  }
 }
 @media (max-width: 1080px) {
-  .row { grid-template-columns: minmax(0, 1fr) 120px 140px 88px; }
-  .date { display: none; }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 120px 140px 88px;
+  }
+  .date {
+    display: none;
+  }
 }
 @media (max-width: 840px) {
-  .row { grid-template-columns: minmax(0, 1fr) 140px 88px; }
-  .type { display: none; }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 140px 88px;
+  }
+  .type {
+    display: none;
+  }
 }
 @media (max-width: 620px) {
-  .row { grid-template-columns: minmax(0, 1fr) 88px; }
-  .owner { display: none; }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 88px;
+  }
+  .owner {
+    display: none;
+  }
 }
 </style>

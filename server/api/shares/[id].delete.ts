@@ -8,15 +8,21 @@ export default defineEventHandler(async (event) => {
   const db = adminDb(event)
 
   const { data: share } = await db
-    .from('folder_shares').select('id, folder_id').eq('id', shareId).is('revoked_at', null).maybeSingle()
+    .from('folder_shares')
+    .select('id, folder_id')
+    .eq('id', shareId)
+    .is('revoked_at', null)
+    .maybeSingle()
   if (!share) throw createError({ statusCode: 404, message: 'Share not found' })
 
-  if (await folderPermission(event, share.folder_id) !== 'owner') {
+  if ((await folderPermission(event, share.folder_id)) !== 'owner') {
     throw createError({ statusCode: 404, message: 'Share not found' })
   }
 
   const { error } = await db
-    .from('folder_shares').update({ revoked_at: new Date().toISOString() }).eq('id', shareId)
+    .from('folder_shares')
+    .update({ revoked_at: new Date().toISOString() })
+    .eq('id', shareId)
   if (error) throw mapDbError(error)
 
   await audit(event, 'share.revoke', 'share', shareId, { folderId: share.folder_id })

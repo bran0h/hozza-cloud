@@ -1,5 +1,9 @@
 import type { H3Event } from 'h3'
-import { serverSupabaseClient, serverSupabaseServiceRole, serverSupabaseUser } from '#supabase/server'
+import {
+  serverSupabaseClient,
+  serverSupabaseServiceRole,
+  serverSupabaseUser,
+} from '#supabase/server'
 import type { FolderPermission } from '~~/shared/types'
 
 export interface CurrentUser {
@@ -15,7 +19,7 @@ export interface CurrentUser {
  * an invalid uuid. Normalise once here so no call site has to remember.
  */
 export async function currentUser(event: H3Event): Promise<CurrentUser | null> {
-  const claims = await serverSupabaseUser(event).catch(() => null) as Record<string, any> | null
+  const claims = (await serverSupabaseUser(event).catch(() => null)) as Record<string, any> | null
   const id = claims?.sub ?? claims?.id
   if (!claims || !id) return null
   return { id, email: claims.email ?? null, claims }

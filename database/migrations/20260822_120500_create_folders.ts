@@ -1,15 +1,16 @@
 import { type Kysely, sql } from 'kysely'
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await db.schema.createTable('folders')
-    .addColumn('id', 'uuid', c => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
-    .addColumn('parent_id', 'uuid', c => c.references('folders.id').onDelete('cascade'))
-    .addColumn('owner_id', 'uuid', c => c.notNull().references('profiles.id').onDelete('cascade'))
-    .addColumn('name', 'text', c => c.notNull())
-    .addColumn('ancestor_ids', sql`uuid[]`, c => c.notNull().defaultTo(sql`'{}'::uuid[]`))
-    .addColumn('depth', 'integer', c => c.notNull().defaultTo(0))
-    .addColumn('created_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
-    .addColumn('updated_at', 'timestamptz', c => c.notNull().defaultTo(sql`now()`))
+  await db.schema
+    .createTable('folders')
+    .addColumn('id', 'uuid', (c) => c.primaryKey().defaultTo(sql`gen_random_uuid()`))
+    .addColumn('parent_id', 'uuid', (c) => c.references('folders.id').onDelete('cascade'))
+    .addColumn('owner_id', 'uuid', (c) => c.notNull().references('profiles.id').onDelete('cascade'))
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('ancestor_ids', sql`uuid[]`, (c) => c.notNull().defaultTo(sql`'{}'::uuid[]`))
+    .addColumn('depth', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
     .addColumn('deleted_at', 'timestamptz')
     .addCheckConstraint('folders_name_not_blank', sql`length(btrim(name)) > 0`)
     .execute()

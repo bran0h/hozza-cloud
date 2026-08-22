@@ -13,7 +13,10 @@ export default defineEventHandler(async (event) => {
     .from('file_type_icons')
     .select('match_type, match_value, icon_key')
 
-  const rules = { extension: {}, mime: {}, mime_prefix: {} } as Record<string, Record<string, string>>
+  const rules = { extension: {}, mime: {}, mime_prefix: {} } as Record<
+    string,
+    Record<string, string>
+  >
   for (const row of data ?? []) {
     rules[row.match_type]![String(row.match_value).toLowerCase()] = row.icon_key
   }

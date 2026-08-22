@@ -1,5 +1,9 @@
 import {
-  DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
@@ -101,8 +105,7 @@ export async function headObject(key: string) {
   try {
     const out = await r2().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }))
     return { size: Number(out.ContentLength ?? 0), contentType: out.ContentType ?? null }
-  }
-  catch (err: any) {
+  } catch (err: any) {
     if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NotFound') return null
     throw err
   }

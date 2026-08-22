@@ -58,7 +58,10 @@ describe('browser cards', () => {
   })
 
   it('marks every selectable item so the page guard can recognise it', () => {
-    for (const [component, props] of [[FolderCard, { folder }], [FileCard, { file }]] as const) {
+    for (const [component, props] of [
+      [FolderCard, { folder }],
+      [FileCard, { file }],
+    ] as const) {
       const w = mount(component as any, { props: props as any })
       expect(w.find('[data-browser-item]').exists()).toBe(true)
     }
@@ -71,7 +74,9 @@ describe('browser cards', () => {
   })
 
   it('says Empty rather than 0 B for a folder with nothing in it', () => {
-    const w = mount(FolderCard, { props: { folder: { id: 'e', name: 'Empty', size_bytes: 0, file_count: 0 } } })
+    const w = mount(FolderCard, {
+      props: { folder: { id: 'e', name: 'Empty', size_bytes: 0, file_count: 0 } },
+    })
     expect(w.text()).toContain('Empty')
   })
 })

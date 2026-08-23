@@ -69,6 +69,24 @@ watch(pending, (busy) => {
 })
 useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
+/*
+ * A folder shared with you can be taken back while you are looking at it, and
+ * an SSR-free listing fetched once would never say so. The probe is skipped for
+ * folders you own — nobody can revoke those from under you — and for the
+ * virtual "Shared with me" root, which is not a folder at all.
+ */
+const { lost: accessLost } = useAccessWatch({
+  endpoint: () => {
+    const id = data.value?.folder.id
+    if (!id || data.value?.permission === 'owner') return null
+    return `/api/folders/${id}/access`
+  },
+  permission: () => data.value?.permission ?? null,
+  // Read downgraded to upload or back: the toolbar and menus are wrong until
+  // the listing is re-read.
+  onChanged: () => refresh(),
+})
+
 // The virtual "Shared with me" root is not a real folder, so nothing can be
 // created or uploaded into it.
 const canWrite = computed(
@@ -915,6 +933,8 @@ function confirmDelete() {
     />
 
     <BrowserUploadQueue />
+
+    <AccessLostModal :show="accessLost" />
   </div>
 </template>
 

@@ -45,6 +45,24 @@ const notFound = computed(() => status.value === 404)
 
 useHead({ title: () => data.value?.folder?.name ?? 'Shared folder' })
 
+/*
+ * A link can be revoked, expire, or have its folder trashed while this page is
+ * open. Nothing here would notice: the listing was fetched once and the page
+ * has no session to go stale.
+ *
+ * Not polled while the password gate is up — there is nothing to lose access to
+ * until it is answered.
+ */
+const { lost: accessLost } = useAccessWatch({
+  endpoint: () => {
+    if (needsPassword.value || isExpired.value || notFound.value) return null
+    const id = folderId.value
+    return `/api/share/${token.value}/access${id ? `?folderId=${id}` : ''}`
+  },
+  permission: () => data.value?.permission ?? null,
+  onChanged: () => refresh(),
+})
+
 const pageBg = computed(() => (mode.value === 'dark' ? '#131418' : '#f5f5f5'))
 const canUpload = computed(() => data.value?.permission === 'upload')
 
@@ -214,5 +232,13 @@ watch(
 
     <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
     <BrowserUploadQueue />
+
+    <AccessLostModal
+      :show="accessLost"
+      to="/"
+      action-label="Leave"
+      title="This link no longer works"
+      description="The folder has stopped being shared, or the link has expired."
+    />
   </div>
 </template>

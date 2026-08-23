@@ -80,6 +80,9 @@ const isOwner = computed(() => !data.value?.isVirtual && data.value?.permission 
 // Folders shared with you count as content. Without them a recipient whose own
 // drive is empty gets "Drop files here to upload" and never sees what was
 // shared with them — the shared section lives in this branch's v-else.
+/** Whether the folder currently open is itself shared. */
+const currentFolderShared = computed(() => ((data.value?.folder as any)?.shareCount ?? 0) > 0)
+
 const isEmpty = computed(
   () =>
     !data.value?.folders.length && !data.value?.files.length && !data.value?.sharedWithMe?.length,
@@ -141,6 +144,16 @@ const canModifySelection = computed(() => {
 const selectedFolder = computed(
   () => data.value?.folders.find((f: any) => f.id === selection.only.value) ?? null,
 )
+
+/*
+ * "Share…" on something already shared invites you to share it twice. The
+ * dialog has always managed existing shares as well as creating them; the label
+ * just never said so.
+ */
+const selectedIsShared = computed(() => {
+  const f: any = selectedFolder.value
+  return Boolean(f && (f.share_links > 0 || f.share_people > 0))
+})
 const selectedFile = computed(
   () => data.value?.files.find((f: any) => f.id === selection.only.value) ?? null,
 )
@@ -286,6 +299,13 @@ function openDetails() {
 const showShare = ref(false)
 const shareTarget = ref<{ id: string; name: string } | null>(null)
 
+// The share badge and the menu wording both come from the listing, so closing
+// the dialog has to re-read it — otherwise a folder you just stopped sharing
+// keeps its badge until the next navigation.
+watch(showShare, (open) => {
+  if (!open) refresh()
+})
+
 function openShare(target?: { id: string; name: string }) {
   // Sharing a selected subfolder, or the folder you are currently looking at.
   shareTarget.value =
@@ -348,7 +368,14 @@ const menuOptions = computed<DropdownOption[]>(() => {
             { label: 'New folder', key: 'new-folder' },
           ]
         : []),
-      ...(isOwner.value ? [{ label: 'Share this folder…', key: 'share' }] : []),
+      ...(isOwner.value
+        ? [
+            {
+              label: currentFolderShared.value ? 'Manage sharing…' : 'Share this folder…',
+              key: 'share',
+            },
+          ]
+        : []),
       ...((canWrite.value && !fromToolbar) || isOwner.value
         ? [{ type: 'divider', key: 'd0' }]
         : []),
@@ -393,7 +420,10 @@ const menuOptions = computed<DropdownOption[]>(() => {
       })
   }
   if (isOwner.value && n === 1 && selectedFolder.value) {
-    options.push({ label: 'Share…', key: 'share' })
+    options.push({
+      label: selectedIsShared.value ? 'Manage sharing…' : 'Share…',
+      key: 'share',
+    })
   }
   if (canModifySelection.value) {
     if (options.length) options.push({ type: 'divider', key: 'd1' })

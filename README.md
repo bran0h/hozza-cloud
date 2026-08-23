@@ -267,6 +267,12 @@ regressions belong here.
 > keys it created — never a prefix, never a listing — but point it at a scratch
 > project if you would rather it not touch anything you care about.
 
+> Supabase's **Auth admin API is rate limited**. A suite that creates several
+> throwaway accounts per run can exhaust it, after which `createUser` and
+> `listUsers` stop responding and the suite hangs before its first assertion.
+> Leftover cleanup uses SQL against `auth.users` for that reason; if a run hangs
+> at the banner, the limit is the cause and it clears on its own.
+
 `test/integration.mjs` drives the whole stack against a **real** Supabase project
 and R2 bucket: it creates a throwaway user, mints a genuine session cookie, then
 exercises folder CRUD, the presign → PUT → complete handshake, downloads, rename

@@ -41,6 +41,7 @@ async function signOut() {
           <BrandLogo />
         </NuxtLink>
         <NSpace align="center" :wrap="false">
+          <NButton quaternary size="small" @click="navigateTo('/trash')"> Trash </NButton>
           <ThemeToggle />
           <NText depth="3" class="text-[13px] max-[720px]:hidden">
             {{ user?.email }}

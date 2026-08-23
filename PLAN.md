@@ -1438,12 +1438,12 @@ persistent process.
 | **0 — Foundation** ✅ | Naive UI (plain lib + SSR plugin, §3.2), `@nuxtjs/supabase`, Google login end-to-end, migration runner with `make/run/rollback/status`, `.env.example` | you can log in with Google and `pnpm db:status` prints an empty table  |
 | **1 — Schema** ✅     | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite                                                                           | both admin emails get `role = 'admin'` on first login; RLS tests green |
 | **2 — Storage** ✅    | R2 client, CORS, presign init/complete, upload queue store, download redirect                                                                          | a file can be uploaded and downloaded again                            |
-| **3 — Browser** ✅    | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete, trash                                                                 | usable as a personal drive                                             |
-| **4 — Previews** ✅   | Client thumbnail generation in a worker, grid thumbnails, detail viewer for image/video/pdf                                                            | grid shows real thumbnails; detail loads originals                     |
+| **3 — Browser** ◐     | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete ✅ — trash ✗ (soft delete works; nothing to view or restore from)      | usable as a personal drive                                             |
+| **4 — Previews** ◐    | Client thumbnail generation, grid thumbnails ✅ — in-app viewer ✗ (opening a file hands it to the browser in a new tab)                                | grid shows real thumbnails; detail loads originals                     |
 | **5 — Icons** ◐       | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/file-icons` with upload + sanitize ✗ (moves to phase 7 with the rest of the admin panel)           | unknown types show the right icon; admin can replace one               |
 | **6 — Sharing** ✅    | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement                                            | a public upload link works for a logged-out visitor                    |
 | **7 — Admin**         | Users + roles, quotas, settings, audit log                                                                                                             | admins can promote a user and see the audit trail                      |
-| **8 — Polish**        | Multipart >100 MB, server-side preview fallback, search, bulk ops, share emails, mobile layout                                                         | —                                                                      |
+| **8 — Polish** ◐      | bulk ops, mobile layout ✅ — multipart >100 MB ✗, server-side preview fallback ✗, search ✗, share emails ✗, scheduled purge/sweep tasks ✗              | —                                                                      |
 
 ---
 

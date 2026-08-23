@@ -5,6 +5,17 @@ export default defineNuxtConfig({
   modules: ['@nuxtjs/supabase', '@nuxt/eslint'],
   devtools: { enabled: true },
 
+  nitro: {
+    experimental: { tasks: true },
+    /*
+     * Only runs where the server is a long-lived process. On a platform that
+     * spins handlers up per request there is nothing to hold a timer, which is
+     * why the same routines are also reachable at POST /api/admin/maintenance
+     * behind NUXT_CRON_SECRET for an external scheduler to call.
+     */
+    scheduledTasks: { '0 3 * * *': ['storage:maintenance'] },
+  },
+
   runtimeConfig: {
     // server-only — never expose these
     r2: {
@@ -16,6 +27,8 @@ export default defineNuxtConfig({
       endpoint: '',
     },
     shareCookieSecret: '',
+    // Lets an external scheduler call /api/admin/maintenance without a session.
+    cronSecret: '',
     public: {
       siteUrl: '',
     },

@@ -7,7 +7,22 @@ export interface MaintenanceResult {
   bytesReclaimed: number
   errors: string[]
   dryRun: boolean
+  /** The batch filled up — run again to continue. */
+  hasMore: boolean
 }
+
+/**
+ * Deliberately small.
+ *
+ * Each file means two R2 round trips, and on a serverless host the whole run
+ * shares one request timeout. A batch that cannot finish inside it is worse
+ * than a small one: the work is repeated from the start every time and never
+ * completes.
+ */
+const DEFAULT_BATCH = 100
+
+/** R2 tolerates this comfortably and it turns ~50s of serial deletes into ~7. */
+const DELETE_CONCURRENCY = 8
 
 const empty = (dryRun: boolean): MaintenanceResult => ({
   scanned: 0,
@@ -16,6 +31,7 @@ const empty = (dryRun: boolean): MaintenanceResult => ({
   bytesReclaimed: 0,
   errors: [],
   dryRun,
+  hasMore: false,
 })
 
 /**
@@ -30,18 +46,22 @@ async function removeObjects(ids: string[]): Promise<{ deleted: number; errors: 
   let deleted = 0
   const errors: string[] = []
 
-  for (const id of ids) {
-    for (const key of [keyFor.original(id), keyFor.thumb(id)]) {
-      try {
-        await deleteObject(key)
-        deleted++
-      } catch (err: any) {
-        // A missing object is the desired end state, not a failure.
-        if (err?.$metadata?.httpStatusCode !== 404 && err?.name !== 'NotFound') {
-          errors.push(`${key}: ${err?.message ?? err}`)
+  const keys = ids.flatMap((id) => [keyFor.original(id), keyFor.thumb(id)])
+
+  for (let i = 0; i < keys.length; i += DELETE_CONCURRENCY) {
+    await Promise.all(
+      keys.slice(i, i + DELETE_CONCURRENCY).map(async (key) => {
+        try {
+          await deleteObject(key)
+          deleted++
+        } catch (err: any) {
+          // A missing object is the desired end state, not a failure.
+          if (err?.$metadata?.httpStatusCode !== 404 && err?.name !== 'NotFound') {
+            errors.push(`${key}: ${err?.message ?? err}`)
+          }
         }
-      }
-    }
+      }),
+    )
   }
   return { deleted, errors }
 }
@@ -59,6 +79,7 @@ export async function purgeTrash(
   const result = empty(opts.dryRun ?? false)
   const db = adminDb(event)
 
+  const limit = opts.limit ?? DEFAULT_BATCH
   const days = await getSetting(event, 'trash_retention_days')
   const cutoff = new Date(Date.now() - Number(days) * 86_400_000).toISOString()
 
@@ -67,7 +88,7 @@ export async function purgeTrash(
     .select('id, size_bytes')
     .not('deleted_at', 'is', null)
     .lt('deleted_at', cutoff)
-    .limit(opts.limit ?? 500)
+    .limit(limit)
 
   if (error) {
     result.errors.push(error.message)
@@ -75,6 +96,7 @@ export async function purgeTrash(
   }
 
   result.scanned = files?.length ?? 0
+  result.hasMore = result.scanned === limit
   if (!result.scanned) return result
 
   const ids = files!.map((f) => f.id)
@@ -113,6 +135,7 @@ export async function sweepPendingUploads(
   const result = empty(opts.dryRun ?? false)
   const db = adminDb(event)
 
+  const limit = opts.limit ?? DEFAULT_BATCH
   const cutoff = new Date(Date.now() - (opts.olderThanHours ?? 24) * 3_600_000).toISOString()
 
   const { data: files, error } = await db
@@ -120,7 +143,7 @@ export async function sweepPendingUploads(
     .select('id')
     .in('status', ['pending', 'failed'])
     .lt('created_at', cutoff)
-    .limit(opts.limit ?? 500)
+    .limit(limit)
 
   if (error) {
     result.errors.push(error.message)
@@ -128,6 +151,7 @@ export async function sweepPendingUploads(
   }
 
   result.scanned = files?.length ?? 0
+  result.hasMore = result.scanned === limit
   if (!result.scanned) return result
 
   const orphans: string[] = []

@@ -1,4 +1,4 @@
-import { purgeTrash, sweepPendingUploads } from '../utils/maintenance'
+import { purgeTrash, sweepPendingUploads } from '../../utils/maintenance'
 
 /**
  * Nightly storage upkeep.
@@ -9,6 +9,11 @@ import { purgeTrash, sweepPendingUploads } from '../utils/maintenance'
  */
 export default defineTask({
   meta: {
+    // Nitro derives the registered name from the file path, not from here:
+    // server/tasks/storage/maintenance.ts becomes `storage:maintenance`.
+    // As server/tasks/storage-maintenance.ts it registered as
+    // `storage-maintenance` and the schedule referenced a task that did not
+    // exist — a warning at build, and silence at 03:00.
     name: 'storage:maintenance',
     description: 'Purge expired trash and clear abandoned uploads',
   },

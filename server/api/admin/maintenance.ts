@@ -14,15 +14,25 @@ const Body = z.object({
  * process has no other way to run a cron.
  */
 export default defineEventHandler(async (event) => {
-  const secret = useRuntimeConfig().cronSecret
+  /*
+   * Answers GET as well as POST because Vercel Cron only sends GET, and reads
+   * Vercel's own CRON_SECRET as well as ours so the same deployment works
+   * whether it is scheduled by the platform or by something external.
+   */
+  const config = useRuntimeConfig()
+  const secrets = [config.cronSecret, process.env.CRON_SECRET].filter(Boolean)
   const provided = getHeader(event, 'authorization')?.replace(/^Bearer\s+/i, '')
 
-  // A configured secret is the only thing that lets an unauthenticated caller
-  // through; without one, the endpoint is admin-only.
-  const viaCron = Boolean(secret) && provided === secret
+  const viaCron = Boolean(provided) && secrets.includes(provided!)
   if (!viaCron) await requireAdmin(event)
 
-  const body = await parseBody(event, Body)
+  const body =
+    getMethod(event) === 'GET'
+      ? Body.parse({
+          task: (getQuery(event).task as string) || undefined,
+          dryRun: String(getQuery(event).dryRun ?? '') === 'true',
+        })
+      : await parseBody(event, Body)
   const run = { purgeTrash: null as any, sweepUploads: null as any }
 
   if (body.task === 'purge-trash' || body.task === 'both') {
@@ -41,5 +51,14 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  return { ...run, dryRun: body.dryRun }
+  /*
+   * `hasMore` means the batch filled up. Batches are small so a run always
+   * finishes inside a serverless timeout; the caller can simply run it again,
+   * or leave it to the next scheduled tick.
+   */
+  return {
+    ...run,
+    dryRun: body.dryRun,
+    hasMore: Boolean(run.purgeTrash?.hasMore || run.sweepUploads?.hasMore),
+  }
 })

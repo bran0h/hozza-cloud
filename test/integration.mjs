@@ -13,7 +13,6 @@ import { readFileSync } from 'node:fs'
 import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { createServerClient } from '@supabase/ssr'
-import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3'
 
 const env = Object.fromEntries(
   readFileSync('.env', 'utf8')
@@ -116,19 +115,24 @@ const cookie = [...jar].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join(';
 check('session cookie minted', jar.size > 0, `${jar.size} cookie(s)`)
 
 /**
- * Every R2 key this run creates. Cleanup deletes ONLY these.
+ * Marks a reserved file row as uploaded, without moving any bytes.
  *
- * An earlier version listed the bucket and deleted everything under `files/`.
- * That prefix is not "this test's objects", it is *every file every user has
- * ever uploaded* — running the suite wiped real data. Never derive the delete
- * set from a listing; derive it from what you actually created.
+ * The suite deliberately never writes to or deletes from R2. An earlier version
+ * did both, and its cleanup — a prefix scan over `files/` — destroyed real user
+ * data. Nothing here can repeat that, because nothing here holds an S3 client.
+ *
+ * The cost is that the presign → PUT → HEAD round trip is no longer exercised
+ * end to end; run the suite against a disposable MinIO bucket if you want that
+ * back (see test/README.md). Everything either side of it is still covered.
  */
-const createdKeys = new Set()
-
-function trackFile(fileId) {
+async function markReady(fileId, sizeBytes) {
   if (!fileId) return fileId
-  createdKeys.add(`files/${fileId}/original`)
-  createdKeys.add(`files/${fileId}/thumb.webp`)
+  await sql.query(
+    `update public.files
+        set status = 'ready', size_bytes = $2, preview_status = 'none'
+      where id = $1`,
+    [fileId, sizeBytes],
+  )
   return fileId
 }
 
@@ -186,7 +190,6 @@ r = await api(`/api/folders/${photosId}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'probe.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
-trackFile(r.body?.fileId)
 check(
   'POST uploads returns a presigned ticket',
   r.status === 200 && !!r.body?.uploadUrl,
@@ -195,15 +198,32 @@ check(
 const { fileId, uploadUrl, headers: putHeaders } = r.body ?? {}
 
 if (uploadUrl) {
-  const put = await fetch(uploadUrl, { method: 'PUT', body: png, headers: putHeaders })
-  check('PUT bytes straight to R2', put.ok, `HTTP ${put.status}`)
+  // The signed URL is inspected rather than used: signing is what the endpoint
+  // is responsible for, and exercising it would put bytes in the real bucket.
+  const signed = new URL(uploadUrl)
+  check(
+    'the upload ticket is a signed R2 PUT',
+    signed.searchParams.has('X-Amz-Signature'),
+    signed.host,
+  )
+  check(
+    'and the signature covers size and type, so neither can be swapped',
+    /content-length/.test(signed.searchParams.get('X-Amz-SignedHeaders') ?? '') &&
+      /content-type/.test(signed.searchParams.get('X-Amz-SignedHeaders') ?? ''),
+    signed.searchParams.get('X-Amz-SignedHeaders') ?? '(none)',
+  )
+  check(
+    'and it carries the declared content type',
+    putHeaders?.['content-type'] === 'image/png',
+    putHeaders?.['content-type'],
+  )
+  await markReady(fileId, png.length)
 
   // completing before the object exists must fail — the size/HEAD verification
   const bogus = await api(`/api/folders/${photosId}/uploads`, {
     method: 'POST',
     body: JSON.stringify({ name: 'ghost.png', sizeBytes: 999, mimeType: 'image/png' }),
   })
-  trackFile(bogus.body?.fileId)
   const gr = await api(`/api/files/${bogus.body.fileId}/complete`, { method: 'POST', body: '{}' })
   check(
     'complete without an uploaded object is refused',
@@ -241,15 +261,11 @@ check(
   `HTTP ${r.status}`,
 )
 const loc = r.headers.get('location')
-if (loc) {
-  const dl = await fetch(loc)
-  const bytes = Buffer.from(await dl.arrayBuffer())
-  check(
-    'downloaded bytes match what was uploaded',
-    bytes.equals(png),
-    `${bytes.length}b vs ${png.length}b`,
-  )
-} else check('downloaded bytes match what was uploaded', false, 'no redirect location')
+check(
+  'the download redirect points at a signed R2 URL',
+  Boolean(loc && new URL(loc).searchParams.has('X-Amz-Signature')),
+  loc ? new URL(loc).host : 'no redirect location',
+)
 
 r = await api(`/api/files/${fileId}/url?variant=thumb`)
 check('thumb 404s when no preview was made', r.status === 404, `HTTP ${r.status}`)
@@ -305,8 +321,7 @@ const deep = await api(`/api/folders/${nestedId}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'deep.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
-trackFile(deep.body.fileId)
-await fetch(deep.body.uploadUrl, { method: 'PUT', body: png, headers: deep.body.headers })
+await markReady(deep.body.fileId, png.length)
 await api(`/api/files/${deep.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api(`/api/folders/${photosId}`)
@@ -324,8 +339,7 @@ const direct = await api(`/api/folders/${photosId}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'direct.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
-trackFile(direct.body.fileId)
-await fetch(direct.body.uploadUrl, { method: 'PUT', body: png, headers: direct.body.headers })
+await markReady(direct.body.fileId, png.length)
 await api(`/api/files/${direct.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api(`/api/folders/${rootId}`)
@@ -570,9 +584,8 @@ for (const n of ['b 9.txt', 'b 10.txt', 'A first.txt']) {
     method: 'POST',
     body: JSON.stringify({ name: n, sizeBytes: png.length, mimeType: 'image/png' }),
   })
-  trackFile(t.body?.fileId)
   if (t.body?.uploadUrl) {
-    await fetch(t.body.uploadUrl, { method: 'PUT', body: png, headers: t.body.headers })
+    await markReady(t.body.fileId, png.length)
     await api(`/api/files/${t.body.fileId}/complete`, { method: 'POST', body: '{}' })
   }
 }
@@ -610,8 +623,7 @@ for (const n of ['one.png', 'two.png']) {
     method: 'POST',
     body: JSON.stringify({ name: n, sizeBytes: png.length, mimeType: 'image/png' }),
   })
-  trackFile(t.body.fileId)
-  await fetch(t.body.uploadUrl, { method: 'PUT', body: png, headers: t.body.headers })
+  await markReady(t.body.fileId, png.length)
   await api(`/api/files/${t.body.fileId}/complete`, { method: 'POST', body: '{}' })
   bulkFileIds.push(t.body.fileId)
 }
@@ -664,8 +676,7 @@ const ct = await api(`/api/folders/${cascadeChild.id}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'buried.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
-trackFile(ct.body.fileId)
-await fetch(ct.body.uploadUrl, { method: 'PUT', body: png, headers: ct.body.headers })
+await markReady(ct.body.fileId, png.length)
 await api(`/api/files/${ct.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api('/api/items/delete', {
@@ -699,8 +710,7 @@ const st = await api(`/api/folders/${shareFolder.id}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'shared.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
-trackFile(st.body.fileId)
-await fetch(st.body.uploadUrl, { method: 'PUT', body: png, headers: st.body.headers })
+await markReady(st.body.fileId, png.length)
 await api(`/api/files/${st.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api(`/api/folders/${shareFolder.id}/shares`, {
@@ -787,9 +797,8 @@ check(
   `HTTP ${a.status}`,
 )
 if (a.body?.uploadUrl) {
-  trackFile(a.body.fileId)
-  const put = await fetch(a.body.uploadUrl, { method: 'PUT', body: png, headers: a.body.headers })
-  check('anonymous PUT to R2 succeeds', put.ok, `HTTP ${put.status}`)
+  await markReady(a.body.fileId, png.length)
+
   const done = await anon(`/api/share/${uploadToken}/files/${a.body.fileId}/complete`, {
     method: 'POST',
     body: JSON.stringify({}),
@@ -1018,8 +1027,7 @@ const tup = await api(`/api/folders/${nestedTarget}/uploads`, {
   method: 'POST',
   body: JSON.stringify({ name: 'beach.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
-trackFile(tup.body?.fileId)
-await fetch(tup.body.uploadUrl, { method: 'PUT', body: png, headers: tup.body.headers })
+await markReady(tup.body.fileId, png.length)
 await api(`/api/files/${tup.body.fileId}/complete`, { method: 'POST', body: '{}' })
 treeDeep = await api(`/api/folders/${nestedTarget}`)
 check(
@@ -1109,9 +1117,110 @@ check(
     body: JSON.stringify({ name: 'allowed.png', sizeBytes: png.length, mimeType: 'image/png' }),
   })
   check('they CAN upload where a share grants it', p.status === 200, `HTTP ${p.status}`)
-  trackFile(p.body?.fileId)
 
   await admin.auth.admin.deleteUser(plainUser.user.id)
+}
+
+// ── trash: restore and permanent delete ─────────────────────────────────────
+{
+  const tf = (
+    await api('/api/folders', {
+      method: 'POST',
+      body: JSON.stringify({ parentId: rootId, name: 'TrashTest' }),
+    })
+  ).body
+  const tup = await api(`/api/folders/${tf.id}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'bin.png', sizeBytes: png.length, mimeType: 'image/png' }),
+  })
+  await markReady(tup.body.fileId, png.length)
+  await api(`/api/files/${tup.body.fileId}/complete`, { method: 'POST', body: '{}' })
+
+  await api(`/api/files/${tup.body.fileId}`, { method: 'DELETE' })
+
+  let t = await api('/api/trash')
+  check(
+    'a deleted file appears in the trash',
+    t.body?.files?.some((f) => f.id === tup.body.fileId),
+    `${t.body?.files?.length} file(s)`,
+  )
+  check(
+    'with a deadline attached',
+    Boolean(t.body?.files?.[0]?.expires_at),
+    t.body?.retentionDays + 'd',
+  )
+
+  t = await api('/api/trash/restore', {
+    method: 'POST',
+    body: JSON.stringify({ fileIds: [tup.body.fileId] }),
+  })
+  check('it can be restored', t.status === 200 && t.body?.restoredFiles === 1, `HTTP ${t.status}`)
+
+  const back = await api(`/api/folders/${tf.id}`)
+  check(
+    'and is back in its folder',
+    back.body?.files?.some((f) => f.id === tup.body.fileId),
+    'restored',
+  )
+
+  // Restoring a file whose folder is also trashed must bring the folder back,
+  // or the file returns somewhere unreachable.
+  await api(`/api/folders/${tf.id}`, { method: 'DELETE' })
+  await api('/api/trash/restore', {
+    method: 'POST',
+    body: JSON.stringify({ fileIds: [tup.body.fileId] }),
+  })
+  const reachable = await api(`/api/folders/${tf.id}`)
+  check(
+    'restoring a file also restores the folders above it',
+    reachable.status === 200 && reachable.body?.files?.some((f) => f.id === tup.body.fileId),
+    `HTTP ${reachable.status}`,
+  )
+
+  // Permanent delete
+  await api(`/api/files/${tup.body.fileId}`, { method: 'DELETE' })
+  t = await api('/api/trash/purge', {
+    method: 'POST',
+    body: JSON.stringify({ fileIds: [tup.body.fileId] }),
+  })
+  check('permanent delete removes the row', t.body?.deletedFiles === 1, JSON.stringify(t.body))
+  t = await api('/api/trash')
+  check(
+    'and it is gone from the trash',
+    !t.body?.files?.some((f) => f.id === tup.body.fileId),
+    'purged',
+  )
+}
+
+// ── maintenance endpoint ────────────────────────────────────────────────────
+{
+  const unauth = await fetch(`${BASE}/api/admin/maintenance`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+  check(
+    'maintenance rejects an unauthenticated caller',
+    unauth.status === 401,
+    `HTTP ${unauth.status}`,
+  )
+
+  const badToken = await fetch(`${BASE}/api/admin/maintenance`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', Authorization: 'Bearer wrong' },
+    body: '{}',
+  })
+  check('and a wrong cron token', badToken.status === 401, `HTTP ${badToken.status}`)
+
+  const dry = await api('/api/admin/maintenance', {
+    method: 'POST',
+    body: JSON.stringify({ dryRun: true }),
+  })
+  check(
+    'an admin can dry-run it without deleting anything',
+    dry.status === 200 && dry.body?.dryRun === true && dry.body?.purgeTrash?.removed === 0,
+    `HTTP ${dry.status}`,
+  )
 }
 
 // ── validation errors ───────────────────────────────────────────────────────
@@ -1253,31 +1362,6 @@ await admin.auth.admin.deleteUser(friendUser.user.id)
 // retention window — so remove the ones this run created directly.
 await admin.auth.admin.deleteUser(created.user.id)
 await admin.from('admin_emails').delete().eq('email', EMAIL)
-
-const s3 = new S3Client({
-  region: 'auto',
-  endpoint: `https://${env.NUXT_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-  credentials: {
-    accessKeyId: env.NUXT_R2_ACCESS_KEY_ID,
-    secretAccessKey: env.NUXT_R2_SECRET_ACCESS_KEY,
-  },
-})
-
-// Delete by exact key, one at a time, and only keys this run created.
-// No listing, no prefix matching, no bulk delete — a mistake in any of those
-// destroys other people's data rather than failing loudly.
-let removed = 0
-for (const Key of createdKeys) {
-  try {
-    await s3.send(new DeleteObjectCommand({ Bucket: env.NUXT_R2_BUCKET, Key }))
-    removed++
-  } catch (err) {
-    if (err?.$metadata?.httpStatusCode !== 404) {
-      console.warn(`  could not remove ${Key}: ${err.message}`)
-    }
-  }
-}
-console.log(`  \x1b[2mremoved ${removed} object(s) this run created\x1b[0m`)
 
 await sql.end()
 console.log(`\n  ${pass} passed, ${fail} failed`)

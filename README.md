@@ -250,6 +250,33 @@ pnpm db:doctor --fix    # remove them
 
 Read-only unless you pass `--fix`.
 
+### Trash and storage upkeep
+
+Deleting moves things to `/trash`, where they can be restored or removed for
+good. Restoring a file also restores the folders above it — otherwise it comes
+back somewhere unreachable.
+
+Soft delete on its own makes every deletion a permanent storage cost: the row is
+hidden but the R2 object stays and the quota is never given back. Two routines
+fix that, both in `server/utils/maintenance.ts`:
+
+- **purge trash** — hard-deletes files past `trash_retention_days` (30 by
+  default), objects included
+- **sweep uploads** — clears rows reserved by an upload that never happened,
+  each checked against R2 first rather than assumed dead
+
+They run nightly at 03:00 via a Nitro scheduled task, which needs a long-lived
+server process. Where there isn't one, point an external scheduler at:
+
+```bash
+curl -X POST https://your-host/api/admin/maintenance \
+  -H "Authorization: Bearer $NUXT_CRON_SECRET" \
+  -H 'content-type: application/json' -d '{"dryRun":true}'
+```
+
+`dryRun` reports what would go without touching anything. Without a valid
+`NUXT_CRON_SECRET` the endpoint is admin-only.
+
 ## Tests
 
 ```bash

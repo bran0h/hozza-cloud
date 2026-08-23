@@ -231,15 +231,24 @@ if (uploadUrl) {
     `HTTP ${gr.status} — ${gr.body?.message ?? ''}`,
   )
 
+  /*
+   * `complete` refuses every file here, and that is the correct answer: it
+   * HEADs the object before trusting the client, and this suite never uploads
+   * one. Its success path needs real bytes — see test/README.md for running it
+   * against a disposable MinIO bucket.
+   */
   r = await api(`/api/files/${fileId}/complete`, {
     method: 'POST',
     body: JSON.stringify({ width: 4, height: 4, hasPreview: false }),
   })
   check(
-    'POST complete marks the file ready',
-    r.status === 200 && r.body?.status === 'ready',
-    `HTTP ${r.status} status=${r.body?.status}`,
+    'complete refuses any file whose object is not in storage',
+    r.status === 409,
+    `HTTP ${r.status}`,
   )
+
+  // Put the row back the way a real upload would leave it.
+  await markReady(fileId, png.length)
 }
 
 r = await api(`/api/folders/${photosId}`)
@@ -322,7 +331,6 @@ const deep = await api(`/api/folders/${nestedId}/uploads`, {
   body: JSON.stringify({ name: 'deep.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
 await markReady(deep.body.fileId, png.length)
-await api(`/api/files/${deep.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api(`/api/folders/${photosId}`)
 const nestedRow = r.body?.folders?.find((f) => f.id === nestedId)
@@ -340,7 +348,6 @@ const direct = await api(`/api/folders/${photosId}/uploads`, {
   body: JSON.stringify({ name: 'direct.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
 await markReady(direct.body.fileId, png.length)
-await api(`/api/files/${direct.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api(`/api/folders/${rootId}`)
 const photosRow = r.body?.folders?.find((f) => f.id === photosId)
@@ -589,7 +596,6 @@ for (const n of ['b 9.txt', 'b 10.txt', 'A first.txt']) {
   })
   if (t.body?.uploadUrl) {
     await markReady(t.body.fileId, png.length)
-    await api(`/api/files/${t.body.fileId}/complete`, { method: 'POST', body: '{}' })
   }
 }
 
@@ -627,7 +633,6 @@ for (const n of ['one.png', 'two.png']) {
     body: JSON.stringify({ name: n, sizeBytes: png.length, mimeType: 'image/png' }),
   })
   await markReady(t.body.fileId, png.length)
-  await api(`/api/files/${t.body.fileId}/complete`, { method: 'POST', body: '{}' })
   bulkFileIds.push(t.body.fileId)
 }
 
@@ -680,7 +685,6 @@ const ct = await api(`/api/folders/${cascadeChild.id}/uploads`, {
   body: JSON.stringify({ name: 'buried.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
 await markReady(ct.body.fileId, png.length)
-await api(`/api/files/${ct.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api('/api/items/delete', {
   method: 'POST',
@@ -714,7 +718,6 @@ const st = await api(`/api/folders/${shareFolder.id}/uploads`, {
   body: JSON.stringify({ name: 'shared.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
 await markReady(st.body.fileId, png.length)
-await api(`/api/files/${st.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
 r = await api(`/api/folders/${shareFolder.id}/shares`, {
   method: 'POST',
@@ -802,11 +805,16 @@ check(
 if (a.body?.uploadUrl) {
   await markReady(a.body.fileId, png.length)
 
+  // Same as the signed-in path: no object, so complete correctly refuses.
   const done = await anon(`/api/share/${uploadToken}/files/${a.body.fileId}/complete`, {
     method: 'POST',
     body: JSON.stringify({}),
   })
-  check('anonymous upload completes', done.status === 200, `HTTP ${done.status}`)
+  check(
+    'an anonymous complete is verified against storage too',
+    done.status === 409,
+    `HTTP ${done.status}`,
+  )
 }
 // An upload link still must not write outside its own subtree.
 a = await anon(`/api/share/${uploadToken}/uploads`, {
@@ -912,6 +920,52 @@ check(
   r.body?.every((x) => !('password_hash' in x)),
   Object.keys(r.body?.[0] ?? {}).join(','),
 )
+
+// ── trashing a folder kills its share ───────────────────────────────────────
+// Viewing was already blocked, but uploading was not: assertFolderInShare
+// returned early when the target was the share's own root, skipping the
+// deleted_at check. A link kept accepting files into a trashed folder.
+{
+  const doomed = (
+    await api('/api/folders', {
+      method: 'POST',
+      body: JSON.stringify({ parentId: rootId, name: 'ShareThenTrash' }),
+    })
+  ).body
+  const inner = (
+    await api('/api/folders', {
+      method: 'POST',
+      body: JSON.stringify({ parentId: doomed.id, name: 'Inner' }),
+    })
+  ).body
+  const link = (
+    await api(`/api/folders/${doomed.id}/shares`, {
+      method: 'POST',
+      body: JSON.stringify({ audience: 'public', permission: 'upload' }),
+    })
+  ).body
+
+  const upload = (folderId) =>
+    anon(`/api/share/${link.token}/uploads`, {
+      method: 'POST',
+      body: JSON.stringify({ folderId, name: 'a.png', sizeBytes: 9, mimeType: 'image/png' }),
+    })
+
+  check(
+    'the link works while the folder exists',
+    (await anon(`/api/share/${link.token}`)).status === 200,
+  )
+  check('and accepts uploads', (await upload(doomed.id)).status === 200)
+
+  await api(`/api/folders/${doomed.id}`, { method: 'DELETE' })
+
+  check(
+    'trashing the folder closes the link',
+    (await anon(`/api/share/${link.token}`)).status === 404,
+  )
+  check('and stops uploads into its root', (await upload(doomed.id)).status === 404)
+  check('and into its subfolders', (await upload(inner.id)).status === 404)
+}
 
 // ── uploader + details ──────────────────────────────────────────────────────
 r = await api(`/api/folders/${shareFolder.id}`)
@@ -1038,7 +1092,6 @@ const tup = await api(`/api/folders/${nestedTarget}/uploads`, {
   body: JSON.stringify({ name: 'beach.png', sizeBytes: png.length, mimeType: 'image/png' }),
 })
 await markReady(tup.body.fileId, png.length)
-await api(`/api/files/${tup.body.fileId}/complete`, { method: 'POST', body: '{}' })
 treeDeep = await api(`/api/folders/${nestedTarget}`)
 check(
   'files land in the recreated subfolder',
@@ -1144,7 +1197,6 @@ check(
     body: JSON.stringify({ name: 'bin.png', sizeBytes: png.length, mimeType: 'image/png' }),
   })
   await markReady(tup.body.fileId, png.length)
-  await api(`/api/files/${tup.body.fileId}/complete`, { method: 'POST', body: '{}' })
 
   await api(`/api/files/${tup.body.fileId}`, { method: 'DELETE' })
 

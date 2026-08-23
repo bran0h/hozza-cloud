@@ -49,6 +49,16 @@ export async function resolveShare(event: H3Event, token: string): Promise<Resol
     })
   }
 
+  // A share whose folder is in the trash is dead: the owner deleting it is a
+  // clearer signal than any expiry date.
+  const { data: folder } = await adminDb(event)
+    .from('folders')
+    .select('id')
+    .eq('id', share.folder_id)
+    .is('deleted_at', null)
+    .maybeSingle()
+  if (!folder) throw createError({ statusCode: 404, message: 'Link not found' })
+
   return {
     id: share.id,
     folderId: share.folder_id,
@@ -71,8 +81,14 @@ export async function assertFolderInShare(
   share: ResolvedShare,
   folderId: string,
 ): Promise<void> {
-  if (folderId === share.folderId) return
-
+  /*
+   * The folder is always read, even when it is the share's own root.
+   *
+   * Returning early for the root skipped the `deleted_at` check, so a link with
+   * upload permission kept accepting files into a folder the owner had already
+   * moved to the trash — the listing 404'd while the upload endpoint answered
+   * 200. Deleting a folder has to stop writes to it, not just reads.
+   */
   const { data: folder } = await adminDb(event)
     .from('folders')
     .select('ancestor_ids')
@@ -80,7 +96,10 @@ export async function assertFolderInShare(
     .is('deleted_at', null)
     .maybeSingle()
 
-  if (!folder || !folder.ancestor_ids.includes(share.folderId)) {
+  if (!folder) throw createError({ statusCode: 404, message: 'Not found' })
+  if (folderId === share.folderId) return
+
+  if (!folder.ancestor_ids.includes(share.folderId)) {
     throw createError({ statusCode: 404, message: 'Not found' })
   }
 }

@@ -278,6 +278,12 @@ passes in silence.
 `Authorization: Bearer $CRON_SECRET`. The endpoint answers GET as well as POST
 and accepts Vercel's `CRON_SECRET` alongside `NUXT_CRON_SECRET`, so set either.
 
+`vercel.json` holds only the cron. Two things do _not_ belong there: it is JSON,
+so it takes no comments and the schema rejects unknown keys outright; and the
+timeout goes in `nitro.vercel.functions.maxDuration`, because Nuxt compiles to a
+single `__nitro` function rather than one file per route — a per-path entry in
+`functions` would match nothing.
+
 Batches are deliberately small (100 files) and R2 deletes run 8 at a time: a
 serverless invocation has one shared timeout, and a batch that cannot finish
 inside it repeats from the start forever. `hasMore` in the response says the

@@ -7,6 +7,16 @@ export default defineNuxtConfig({
 
   nitro: {
     experimental: { tasks: true },
+
+    /*
+     * maxDuration belongs here, not in vercel.json's `functions` block.
+     *
+     * Nuxt compiles to a single `__nitro` serverless function rather than one
+     * file per route, so a per-path entry in vercel.json matches nothing. The
+     * default 10s is not enough headroom for a purge that walks R2 object by
+     * object.
+     */
+    vercel: { functions: { maxDuration: 60 } },
     /*
      * Only runs where the server is a long-lived process. On a platform that
      * spins handlers up per request there is nothing to hold a timer, which is

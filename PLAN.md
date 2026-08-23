@@ -1093,6 +1093,28 @@ the component declares nothing (`max-width` on a card, `w-full` on `NSpace`)
 utilities still work. `test/unit/naive-layout.test.ts` enforces the positioning
 and `NCard` width cases.
 
+### 8.4c What a visitor may remove
+
+An upload link lets a stranger add files, so it has to let them undo that —
+without letting them touch anyone else's.
+
+`owner_id` cannot answer "is this yours?": uploads through a link are attributed
+to the link's creator (§8.1), because `files.owner_id` is NOT NULL and a visitor
+has no profile. So `files.visitor_hash` / `folders.visitor_hash` record who
+actually added the row — the SHA-256 of a random `share-visitor` cookie, never
+the cookie itself, since the cookie is the credential.
+
+- delete is offered only where `mine` is true in the listing, and re-checked
+  server-side on every call
+- a folder delete is refused outright if anything inside belongs to someone
+  else — creating a folder is not permission to remove what others put in it
+- the shared folder itself can never be deleted through its own link
+- `share_id` is recorded alongside, for provenance. **Deliberately not a foreign
+  key**: a second FK between `folders` and `folder_shares` makes PostgREST
+  embeds ambiguous, and `folders!inner(...)` in `sharedWithMe` then returns
+  nothing at all rather than erroring — four green tests went red on exactly
+  this
+
 ### 8.5 Revocation while someone is watching
 
 A listing is only true at the instant it was fetched, and the drive view fetches
@@ -1487,12 +1509,46 @@ persistent process.
 | **2 — Storage** ✅    | R2 client, CORS, presign init/complete, upload queue store, download redirect                                                                          | a file can be uploaded and downloaded again                            |
 | **3 — Browser** ◐     | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete ✅ — trash ✗ (soft delete works; nothing to view or restore from)      | usable as a personal drive                                             |
 | **4 — Previews** ◐    | Client thumbnail generation, grid thumbnails ✅ — in-app viewer ✗ (opening a file hands it to the browser in a new tab)                                | grid shows real thumbnails; detail loads originals                     |
-| **5 — Icons** ◐       | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/file-icons` with upload + sanitize ✗ (moves to phase 7 with the rest of the admin panel)           | unknown types show the right icon; admin can replace one               |
+| **5 — Icons** ✅      | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/icons` with upload + sanitize ✅                                                                   | unknown types show the right icon; admin can replace one               |
 | **6 — Sharing** ✅    | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement                                            | a public upload link works for a logged-out visitor                    |
-| **7 — Admin**         | Users + roles, quotas, settings, audit log                                                                                                             | admins can promote a user and see the audit trail                      |
+| **7 — Admin** ✅      | Users + roles, quotas, settings, audit log, file icons                                                                                                 | admins can promote a user and see the audit trail                      |
 | **8 — Polish** ◐      | bulk ops, mobile layout ✅ — multipart >100 MB ✗, server-side preview fallback ✗, search ✗, share emails ✗, scheduled purge/sweep tasks ✗              | —                                                                      |
 
 ---
+
+## 15b. Admin panel (Phase 7)
+
+`/admin`, guarded by `middleware/admin.ts` (a 404, not a 403 — whether this app
+has an admin area is not something an ordinary account needs confirmed) and by
+`requireAdmin()` on every endpoint independently.
+
+| Tab        | What it does                                                              |
+| ---------- | ------------------------------------------------------------------------- |
+| Users      | role and quota per account, usage bar                                     |
+| Settings   | the five keys in `server/utils/settings.ts`, validated per key            |
+| File icons | rules by extension / MIME / MIME prefix, plus sanitised SVG upload        |
+| Audit log  | keyset-paginated `audit_events`, filterable by action prefix and by actor |
+
+Load-bearing details:
+
+- **Lockout guards.** An admin cannot demote themselves, and the last admin
+  cannot be demoted at all. Both leave an app nobody can administer.
+- **Seeded admins** (`admin_emails`) are shown as such and have no role control:
+  the login trigger re-promotes them, so the control would silently undo itself.
+- **Settings are validated per key**, not stored as free-form JSON. These values
+  gate uploads and purging; a retention of `0` or a quota saved as a string
+  fails far from here. Writing one calls `invalidateSettings()`, or the 60s
+  cache makes the change look ignored.
+- **Uploaded SVGs are sanitised server-side** (`server/utils/svgSanitize.ts`),
+  never presigned. An icon is served from our own origin on every page that
+  lists a file, so the bytes must pass the allowlist _before_ they are stored —
+  presigning would put the raw file in the bucket first, and stored things get
+  served. Case is preserved on rebuild (`linearGradient`, `viewBox`): served as
+  `image/svg+xml` it is parsed as XML, where lowercasing silently kills the
+  element.
+- **`/api/icons` needs no session.** The rule set is a public map of file types
+  to decorative SVGs, and requiring one meant every anonymous `/s/:token`
+  visitor fell back to the generic icon for every file.
 
 ## 16. Open decisions
 

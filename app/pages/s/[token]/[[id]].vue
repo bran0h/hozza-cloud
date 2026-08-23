@@ -128,6 +128,19 @@ function openMenu(
   row: { id: string; name: string; mine?: boolean },
 ) {
   target.value = { kind, id: row.id, name: row.name, mine: Boolean(row.mine) }
+  showAt(e)
+}
+
+/** Right-click on the background: acts on the folder you are looking at. */
+function openBackgroundMenu(e: MouseEvent) {
+  // Cards stop propagation, but a bubbled event would otherwise replace the
+  // item menu with this one.
+  if ((e.target as HTMLElement | null)?.closest('[data-browser-item]')) return
+  target.value = null
+  showAt(e)
+}
+
+function showAt(e: MouseEvent) {
   menu.show = false
   menu.x = e.clientX
   menu.y = e.clientY
@@ -139,7 +152,17 @@ function openMenu(
 
 const menuOptions = computed<DropdownOption[]>(() => {
   const t = target.value
-  if (!t) return []
+
+  // Background menu: whatever can be done to this folder as a whole.
+  if (!t) {
+    if (!canUpload.value) {
+      return [{ label: 'Nothing to do here', key: 'noop', disabled: true }]
+    }
+    return [
+      { label: 'Upload files…', key: 'upload' },
+      { label: 'New folder…', key: 'new-folder' },
+    ]
+  }
 
   const options: DropdownOption[] =
     t.kind === 'file'
@@ -159,6 +182,13 @@ const menuOptions = computed<DropdownOption[]>(() => {
 
 function onMenuSelect(key: string) {
   menu.show = false
+
+  if (key === 'upload') return pickFiles()
+  if (key === 'new-folder') {
+    showNewFolder.value = true
+    return
+  }
+
   const t = target.value
   if (!t) return
 
@@ -193,6 +223,9 @@ function confirmRemove(t: { kind: 'file' | 'folder'; id: string; name: string })
     },
   })
 }
+
+// Touch equivalent of a right-click on the background.
+const bgPress = useLongPress((e) => openBackgroundMenu(e as unknown as MouseEvent))
 
 // ── new folder (upload-permission links only) ───────────────────────────────
 const showNewFolder = ref(false)
@@ -278,7 +311,14 @@ watch(
       </div>
     </header>
 
-    <main class="mx-auto max-w-[1200px] px-5 pt-6 pb-16">
+    <main
+      class="mx-auto max-w-[1200px] px-5 pt-6 pb-16"
+      @contextmenu.prevent="openBackgroundMenu($event)"
+      @touchstart.passive="bgPress.onTouchstart"
+      @touchmove.passive="bgPress.onTouchmove"
+      @touchend="bgPress.onTouchend"
+      @touchcancel="bgPress.onTouchcancel"
+    >
       <NCard v-if="needsPassword" class="mx-auto mt-[12vh] max-w-[360px]">
         <NSpace vertical size="large">
           <NText strong> This link is password protected </NText>

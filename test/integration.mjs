@@ -159,6 +159,41 @@ check(
 check('caller is owner of own root', r.body?.permission === 'owner', r.body?.permission)
 const rootId = r.body?.folder?.id
 
+// The signed-in access probe, polled by every open folder view.
+r = await api(`/api/folders/${rootId}/access`)
+check(
+  'access probe confirms a folder you own',
+  r.status === 200 && r.body?.ok === true && r.body?.permission === 'owner',
+  `HTTP ${r.status} ${JSON.stringify(r.body)}`,
+)
+
+r = await api('/api/folders/root/access')
+check(
+  "the literal 'root' probes clean, since it resolves per caller",
+  r.status === 200 && r.body?.ok === true,
+  JSON.stringify(r.body),
+)
+
+/*
+ * A folder that is not yours reads as lost rather than as an error. Same
+ * contract as the share probe: only ok:false evicts, so a 5xx or an offline
+ * moment cannot.
+ */
+r = await api('/api/folders/00000000-0000-0000-0000-000000000000/access')
+check(
+  'access probe answers ok:false for a folder you cannot see',
+  r.status === 200 && r.body?.ok === false,
+  `HTTP ${r.status} ${JSON.stringify(r.body)}`,
+)
+
+r = await fetch(`${BASE}/api/folders/${rootId}/access`, { redirect: 'manual' })
+check(
+  'the access probe still requires a session',
+  r.status === 401 || r.status === 302,
+  `HTTP ${r.status}`,
+)
+r = await api(`/api/folders/${rootId}/access`)
+
 r = await api('/api/folders', {
   method: 'POST',
   body: JSON.stringify({ parentId: rootId, name: 'Photos' }),
@@ -874,12 +909,36 @@ check(
   `HTTP ${a.status} — 200 would mean the gate is global, not per-share`,
 )
 
+// The access probe an open tab polls: it must agree with the listing before
+// the link is revoked, and disagree the moment it is.
+a = await anon(`/api/share/${readToken}/access`)
+check(
+  'access probe says a live link is fine',
+  a.status === 200 && a.body?.ok === true,
+  `HTTP ${a.status} ok=${a.body?.ok}`,
+)
+
 // Revocation
 r = await api(`/api/folders/${shareFolder.id}/shares`)
 const toRevoke = r.body?.find((x) => x.token === readToken)
 await api(`/api/shares/${toRevoke.id}`, { method: 'DELETE' })
 a = await anon(`/api/share/${readToken}`)
 check('revoked link stops working', a.status === 404, `HTTP ${a.status}`)
+
+/*
+ * 200 with ok:false, never a 404. The client has to tell "you were removed"
+ * apart from "the server did not answer", and it only has the status to go on:
+ * a probe that 404s during a deploy would evict everyone mid-browse.
+ */
+a = await anon(`/api/share/${readToken}/access`)
+check(
+  'access probe reports the revoke as ok:false, not an error status',
+  a.status === 200 && a.body?.ok === false,
+  `HTTP ${a.status} ok=${a.body?.ok}`,
+)
+
+a = await anon(`/api/share/${readToken}/access?folderId=${shareFolder.id}`)
+check('revoked link is gone for subfolder probes too', a.body?.ok === false, `ok=${a.body?.ok}`)
 
 // Expiry
 r = await api(`/api/folders/${shareFolder.id}/shares`, {
@@ -892,6 +951,9 @@ r = await api(`/api/folders/${shareFolder.id}/shares`, {
 })
 a = await anon(`/api/share/${r.body.token}`)
 check('expired link reports 410', a.status === 410, `HTTP ${a.status}`)
+
+a = await anon(`/api/share/${r.body.token}/access`)
+check('access probe treats an expired link as lost', a.body?.ok === false, `ok=${a.body?.ok}`)
 
 // Email shares
 r = await api(`/api/folders/${shareFolder.id}/shares`, {

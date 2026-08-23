@@ -1072,6 +1072,32 @@ where s.audience = 'email'
 
 Only top-level shared folders are listed; descendants are reached by navigating in.
 
+### 8.5 Revocation while someone is watching
+
+A listing is only true at the instant it was fetched, and the drive view fetches
+once. Revoke a share and the recipient's open tab keeps browsing a folder they
+no longer hold, discovering it only when an action fails.
+
+Two probes, one contract:
+
+| Endpoint                       | Used by                    |
+| ------------------------------ | -------------------------- |
+| `GET /api/folders/:id/access`  | signed-in drive view       |
+| `GET /api/share/:token/access` | anonymous `/s/:token` view |
+
+Both answer **200 with `{ ok, permission }`**, never an error status. The client
+cannot otherwise tell "you were removed" from "the server did not answer" — and
+a probe that 404'd during a deploy would evict every open tab at once.
+
+`useAccessWatch` polls every 10s, biased hard towards silence:
+
+- only an explicit `ok: false` shows the modal; timeouts, 5xx and offline are
+  ignored, and `retry: false` keeps a struggling server from being hit twice
+- a hidden tab is not polled at all, and probes once on becoming visible again
+- a permission that changed but survived (`read` ↔ `upload`) silently refreshes
+  the listing instead
+- folders you own are never probed — nobody can revoke those from under you
+
 ---
 
 ## 9. File-type icons

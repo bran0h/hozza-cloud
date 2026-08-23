@@ -17,11 +17,17 @@ export async function up(db: Kysely<any>): Promise<void> {
   await sql`
     alter table public.files
       add column if not exists visitor_hash text,
-      add column if not exists share_id uuid references public.folder_shares(id) on delete set null;
+      add column if not exists share_id uuid;
 
     alter table public.folders
       add column if not exists visitor_hash text,
-      add column if not exists share_id uuid references public.folder_shares(id) on delete set null;
+      add column if not exists share_id uuid;
+
+    comment on column public.folders.share_id is
+      'Which link this was created through. Deliberately NOT a foreign key: a '
+      'second FK between folders and folder_shares makes PostgREST embeds '
+      'ambiguous, and folders!inner(...) in sharedWithMe silently returns '
+      'nothing rather than erroring. Provenance only, never joined on.';
 
     -- Every lookup is "this visitor's rows inside this folder", never a scan.
     create index if not exists files_visitor_idx   on public.files   (visitor_hash) where visitor_hash is not null;

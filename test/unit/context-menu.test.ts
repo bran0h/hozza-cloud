@@ -206,3 +206,38 @@ describe('context menu', () => {
     expect(inert, 'offered but unhandled — clicking does nothing').toEqual([])
   })
 })
+
+/**
+ * The same invariant for the public share view, which had the opposite failure:
+ * the cards emitted `contextmenu` and rendered a kebab, but the page listened
+ * for neither — so right-click fell through to the browser's own menu and the
+ * three dots did nothing at all.
+ */
+describe('share view context menu', () => {
+  const src = readFileSync(resolve(__dirname, '../../app/pages/s/[token]/[[id]].vue'), 'utf8')
+
+  const offeredKeys = new Set([...src.matchAll(/\bkey:\s*'([a-z0-9:*-]+)'/g)].map((m) => m[1]!))
+  const handledKeys = new Set([...src.matchAll(/key === '([a-z0-9:*-]+)'/g)].map((m) => m[1]!))
+
+  it('listens for the menu the cards emit', () => {
+    // Both card types, or one of them is decorative.
+    expect(src).toMatch(/@contextmenu="openMenu\(\$event, 'folder'/)
+    expect(src).toMatch(/@contextmenu="openMenu\(\$event, 'file'/)
+  })
+
+  it('offers a menu on empty space too', () => {
+    expect(src).toContain('openBackgroundMenu')
+    expect(src).toMatch(/@contextmenu\.prevent="openBackgroundMenu/)
+  })
+
+  it('every share menu entry does something', () => {
+    const inert = [...offeredKeys].filter((k) => !handledKeys.has(k) && !['noop', 'd0'].includes(k))
+    expect(inert, 'offered but unhandled — clicking does nothing').toEqual([])
+  })
+
+  it('renders the dropdown it computes options for', () => {
+    expect(src).toContain('<NDropdown')
+    expect(src).toContain(':options="menuOptions"')
+    expect(src).toContain('@select="onMenuSelect"')
+  })
+})

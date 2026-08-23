@@ -58,7 +58,8 @@ describe('ItemRow', () => {
   it('shows both timestamps', () => {
     const w = mount(ItemRow, { props: { item: file, kind: 'file' } })
     // Two separate date cells — created and modified are distinct columns.
-    expect(w.findAll('.cell.date')).toHaveLength(2)
+    // Created and modified are separate cells, both tabular for alignment.
+    expect(w.findAll('.cell.tabular-nums')).toHaveLength(3)
   })
 
   it('reports a folder size, not a dash', () => {

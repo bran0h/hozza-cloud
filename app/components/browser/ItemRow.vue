@@ -53,8 +53,8 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
 <template>
   <div
     data-browser-item
-    class="row"
-    :class="{ selected, pending: isPending }"
+    class="browser-row"
+    :class="{ 'is-selected': selected, 'opacity-60': isPending }"
     role="button"
     tabindex="0"
     @click="$emit('select', $event)"
@@ -67,27 +67,27 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
     @touchcancel="longPress.onTouchcancel"
     @click.capture="longPress.onClickCapture"
   >
-    <div class="cell name">
+    <div class="cell flex min-w-0 items-center gap-2.5 text-[13px]">
       <img
         v-if="hasThumb && !failed"
         :src="`/api/files/${item.id}/url?variant=thumb`"
         :alt="''"
-        class="thumb"
+        class="size-6 flex-none rounded object-cover"
         loading="lazy"
         decoding="async"
         @error="failed = true"
       />
-      <img v-else :src="iconUrl" :alt="''" class="icon" aria-hidden="true" />
+      <img v-else :src="iconUrl" :alt="''" class="size-6 flex-none" aria-hidden="true" />
       <NEllipsis class="label">
         {{ item.name }}
       </NEllipsis>
     </div>
-    <div class="cell type">
+    <div class="cell min-w-0 text-[13px]">
       <NText depth="3">
         {{ typeLabel }}
       </NText>
     </div>
-    <div class="cell owner">
+    <div class="cell min-w-0 overflow-hidden text-[13px] whitespace-nowrap text-ellipsis">
       <NTooltip v-if="item.owner?.email" :delay="500">
         <template #trigger>
           <NText depth="3">
@@ -100,24 +100,24 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
         {{ ownerLabel }}
       </NText>
     </div>
-    <div class="cell size">
+    <div class="cell min-w-0 text-right text-[13px] tabular-nums">
       <NText depth="3">
         {{ sizeLabel }}
       </NText>
     </div>
-    <div class="cell date">
+    <div class="cell min-w-0 text-[13px] tabular-nums">
       <NText depth="3">
         {{ formatDateTime(item.created_at) }}
       </NText>
     </div>
-    <div class="cell date">
+    <div class="cell min-w-0 text-[13px] tabular-nums">
       <NText depth="3">
         {{ formatDateTime(item.updated_at) }}
       </NText>
     </div>
     <button
       type="button"
-      class="kebab"
+      class="browser-kebab hover:bg-gray-500/18"
       aria-label="More actions"
       @click.stop="$emit('contextmenu', $event)"
       @dblclick.stop
@@ -132,98 +132,39 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
 </template>
 
 <style scoped>
-.row {
-  -webkit-touch-callout: none;
+/*
+ * The track definition stays in CSS: it must match .list-head exactly, and a
+ * test asserts the two are byte-identical. Expressing it as an arbitrary
+ * Tailwind value on both would make that comparison far harder to read.
+ */
+.browser-row {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) 120px 150px 88px 160px 160px 36px;
+
   /* Matches .list-head — the two must stay in step or the header drifts. */
   min-width: 980px;
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
+  border: 1px solid transparent;
   border-radius: 8px;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  border: 1px solid transparent;
-  background: var(--n-color, #fff);
+  -webkit-touch-callout: none;
   transition:
     background-color 0.12s,
     border-color 0.12s;
 }
-.row:hover {
-  background: rgba(128, 128, 128, 0.08);
+.browser-row:hover {
+  background: rgb(128 128 128 / 8%);
 }
-.row:focus-visible {
-  outline: 2px solid #3b82f6;
+.browser-row:focus-visible {
+  outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
-.row.selected {
-  border-color: #3b82f6;
-  background: rgba(59, 130, 246, 0.08);
-}
-.row.pending {
-  opacity: 0.6;
-}
-
-.cell {
-  min-width: 0;
-  font-size: 13px;
-}
-.name {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.icon,
-.thumb {
-  width: 24px;
-  height: 24px;
-  flex: none;
-}
-.thumb {
-  object-fit: cover;
-  border-radius: 4px;
-}
-.size {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.owner {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.date {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Same reason as the cards: no right-click on touch. */
-.kebab {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-.row:hover .kebab,
-.row:focus-within .kebab,
-.kebab:focus-visible {
-  opacity: 1;
-}
-.kebab:hover {
-  background: rgb(128 128 128 / 18%);
-}
-@media (hover: none) {
-  .kebab {
-    opacity: 1;
-  }
+.browser-row.is-selected {
+  border-color: var(--color-brand);
+  background: rgb(59 130 246 / 8%);
 }
 </style>

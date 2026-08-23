@@ -36,19 +36,9 @@ const style = computed(() => {
 
 <template>
   <span
-    class="brand"
+    class="block flex-none bg-no-repeat select-none"
     :style="style"
     role="img"
     aria-label="Hozzacloud — custom cloud infrastructure"
   />
 </template>
-
-<style scoped>
-.brand {
-  display: block;
-  user-select: none;
-  -webkit-user-select: none;
-  background-repeat: no-repeat;
-  flex: none;
-}
-</style>

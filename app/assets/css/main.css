@@ -1,0 +1,158 @@
+@import 'tailwindcss';
+
+/*
+ * Dark mode follows the `color-mode` cookie, not the OS.
+ *
+ * naive-ui is already driven by that cookie via NConfigProvider, and two
+ * independent notions of "dark" would drift apart the moment someone toggles
+ * the theme without changing their system setting.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * naive-ui is CSS-in-JS: its palette lives in `--n-*` variables that change
+ * with the active theme. Exposing them as Tailwind tokens means `bg-surface`
+ * and `border-line` follow the naive-ui theme instead of drifting from it.
+ *
+ * The fallbacks matter — outside a naive-ui component the variables are not
+ * defined, so a bare `var(--n-color)` would resolve to nothing.
+ */
+@theme {
+  --color-surface: var(--n-color, #fff);
+  --color-line: var(--n-border-color, rgb(128 128 128 / 20%));
+  --color-brand: #3b82f6;
+}
+
+@layer base {
+  html,
+  body,
+  #__nuxt {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    font-family:
+      Inter,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+  }
+
+  :root {
+    color-scheme: light dark;
+  }
+}
+
+/*
+ * Patterns repeated across FileCard, FolderCard and ItemRow.
+ *
+ * These live here rather than as a utility string copied into three templates:
+ * a folder and a file are meant to read as the same kind of object, and the
+ * only way to guarantee that is for them to share one definition.
+ */
+@layer components {
+  .browser-card {
+    @apply relative flex cursor-pointer flex-col overflow-hidden rounded-[10px]
+      border border-line bg-surface transition-[border-color,box-shadow,transform]
+      duration-150 select-none;
+
+    -webkit-touch-callout: none;
+  }
+
+  .browser-card:hover {
+    @apply -translate-y-px border-brand/60;
+  }
+
+  .browser-card:focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+
+  .browser-card.is-selected {
+    @apply border-brand;
+
+    box-shadow: inset 0 0 0 1px var(--color-brand);
+  }
+
+  /*
+   * auto-fill + minmax rather than fixed breakpoints: the column count follows
+   * the available width continuously, so it stays right inside a narrowed
+   * window and not only at the sizes we guessed.
+   */
+  .browser-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
+    gap: 14px;
+  }
+
+  @media (max-width: 700px) {
+    .browser-grid {
+      --card-min: 132px;
+
+      gap: 10px;
+    }
+  }
+
+  @media (min-width: 1800px) {
+    .browser-grid {
+      --card-min: 190px;
+    }
+  }
+
+  /* Square media area shared by both card types. */
+  .browser-thumb {
+    @apply grid aspect-square place-items-center bg-gray-500/8;
+  }
+
+  /*
+   * Touch has no right-click, so the menu needs a real control: always visible
+   * where there is no hover, revealed on hover elsewhere so a dense grid stays
+   * clean.
+   */
+  .browser-kebab {
+    @apply z-2 grid size-7 place-items-center rounded-md border-0 p-0
+      text-inherit opacity-0 transition-opacity duration-100;
+  }
+
+  .browser-card:hover .browser-kebab,
+  .browser-card:focus-within .browser-kebab,
+  .browser-row:hover .browser-kebab,
+  .browser-row:focus-within .browser-kebab,
+  .browser-kebab:focus-visible {
+    @apply opacity-100;
+  }
+
+  @media (hover: none) {
+    .browser-kebab {
+      @apply opacity-100;
+    }
+  }
+}
+
+@layer utilities {
+  /*
+   * A moving highlight rather than a pulse: it reads as "working" instead of
+   * "broken", and unlike a spinner it shows the shape of what is arriving.
+   */
+  .shimmer {
+    background:
+      linear-gradient(90deg, transparent 0%, rgb(128 128 128 / 12%) 50%, transparent 100%) 0 0 /
+        200% 100%,
+      rgb(128 128 128 / 10%);
+    animation: shimmer-sweep 1.3s ease-in-out infinite;
+  }
+
+  @keyframes shimmer-sweep {
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .shimmer {
+      animation: none;
+    }
+  }
+}

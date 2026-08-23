@@ -18,18 +18,8 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div class="wrap">
+  <div class="grid min-h-screen place-items-center content-center gap-4">
     <NSpin size="large" />
     <NText depth="3" style="font-size: 13px"> Completing sign in… </NText>
   </div>
 </template>
-
-<style scoped>
-.wrap {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  gap: 16px;
-  align-content: center;
-}
-</style>

@@ -18,7 +18,7 @@ const passwordError = computed(() => validateShareOptions(options.value))
 <template>
   <NSpace vertical size="large">
     <div>
-      <NText depth="3" class="lbl"> People with the link can </NText>
+      <NText depth="3" class="mb-2 block text-xs"> People with the link can </NText>
       <NRadioGroup v-model:value="options.permission">
         <NSpace vertical size="small">
           <NRadio value="read"> View and download </NRadio>
@@ -53,23 +53,10 @@ const passwordError = computed(() => validateShareOptions(options.value))
         v-if="options.usePassword"
         :type="passwordError ? 'error' : 'default'"
         depth="3"
-        class="hint"
+        class="mt-1.5 block text-xs"
       >
         {{ passwordError ?? `At least ${MIN_SHARE_PASSWORD} characters.` }}
       </NText>
     </div>
   </NSpace>
 </template>
-
-<style scoped>
-.lbl {
-  display: block;
-  font-size: 12px;
-  margin-bottom: 8px;
-}
-.hint {
-  display: block;
-  font-size: 12px;
-  margin-top: 6px;
-}
-</style>

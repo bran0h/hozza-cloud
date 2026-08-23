@@ -191,6 +191,32 @@ Folders report the recursive size of their whole subtree, computed in Postgres b
 than a query per row, leaning on the `folders_ancestors_gin` index. Only `ready`
 files count: a reserved-but-never-uploaded row has no bytes behind it in R2.
 
+## Styling
+
+Tailwind v4, wired in through `@tailwindcss/vite` with `app/assets/css/main.css`.
+
+Two integration points matter:
+
+**Dark mode follows the `color-mode` cookie, not the OS.** naive-ui is already
+driven by that cookie, and a second independent notion of "dark" would drift the
+moment someone toggles the theme without changing their system setting. The
+`dark` class is set on `<html>` during SSR, so there is no flash before
+hydration.
+
+**naive-ui's palette is exposed as Tailwind tokens.** It is CSS-in-JS: its
+colours live in `--n-*` variables that change with the active theme. `bg-surface`
+and `border-line` map onto them, so utilities follow the naive-ui theme instead
+of drifting from it.
+
+Repeated multi-property patterns (`.browser-card`, `.browser-kebab`,
+`.browser-grid`, `.shimmer`) live in a components layer rather than as long
+class strings copied across files — a folder card and a file card are meant to
+read as the same object, and sharing one definition is what guarantees it.
+
+A little scoped CSS remains on purpose: the list grid tracks (a test asserts the
+header and rows declare byte-identical `grid-template-columns`) and Vue
+transition hooks, which have no utility equivalent.
+
 ## Quality gates
 
 ```bash

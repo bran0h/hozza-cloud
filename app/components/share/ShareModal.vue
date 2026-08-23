@@ -251,10 +251,12 @@ async function copyLink() {
             </NButton>
 
             <div v-if="emailShares.length">
-              <NText depth="3" class="lbl"> Shared with </NText>
-              <ul class="people">
-                <li v-for="s in emailShares" :key="s.id">
-                  <span class="who">{{ s.email }}</span>
+              <NText depth="3" class="mb-2 block text-xs"> Shared with </NText>
+              <ul class="m-0 flex list-none flex-col gap-2 p-0">
+                <li v-for="s in emailShares" :key="s.id" class="flex items-center gap-2.5">
+                  <span class="min-w-0 flex-1 overflow-hidden text-[13px] text-ellipsis">{{
+                    s.email
+                  }}</span>
                   <NText depth="3" style="font-size: 12px">
                     {{ s.permission === 'upload' ? 'can upload' : 'can view' }}
                   </NText>
@@ -270,31 +272,3 @@ async function copyLink() {
     </NSpin>
   </NModal>
 </template>
-
-<style scoped>
-.lbl {
-  display: block;
-  font-size: 12px;
-  margin-bottom: 8px;
-}
-.people {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.people li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.who {
-  flex: 1;
-  font-size: 13px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-</style>

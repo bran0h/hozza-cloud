@@ -10,6 +10,7 @@
 // It writes to the configured R2 bucket under files/<uuid>/ and cleans up after
 // itself. Point it at a scratch project if you would rather it not touch prod.
 import { readFileSync } from 'node:fs'
+import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { createServerClient } from '@supabase/ssr'
 import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3'
@@ -43,6 +44,25 @@ const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
   auth: { persistSession: false },
 })
 
+/*
+ * Leftover users are removed with SQL rather than `auth.admin.listUsers()`.
+ *
+ * The Auth admin API is rate limited, and a suite that creates a handful of
+ * throwaway accounts per run reaches that ceiling — at which point listUsers()
+ * simply stops responding and the whole suite hangs before its first
+ * assertion. Deleting from `auth.users` cascades to profiles and folders just
+ * the same, and the SQL connection is unaffected by the auth limits.
+ */
+const sql = new pg.Client({
+  connectionString: env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+})
+await sql.connect()
+
+async function purgeTestUsers(...emails) {
+  await sql.query('delete from auth.users where email = any($1::text[])', [emails])
+}
+
 let pass = 0
 let fail = 0
 
@@ -54,11 +74,7 @@ const check = (label, ok, extra = '') => {
 }
 
 // clean any leftover from a previous run
-const {
-  data: { users },
-} = await admin.auth.admin.listUsers()
-for (const u of users) if (u.email === EMAIL) await admin.auth.admin.deleteUser(u.id)
-
+await purgeTestUsers(EMAIL)
 // The probe drives the owner-side flows, which require a drive of its own —
 // and only admins have one. Seeded before signup so the trigger picks it up.
 await admin.from('admin_emails').upsert({ email: EMAIL }, { onConflict: 'email' })
@@ -369,6 +385,59 @@ check(
     `HTTP ${share.status}`,
   )
 }
+
+// ── error pages ─────────────────────────────────────────────────────────────
+// Nitro answers with JSON unless the caller asks for HTML, so the Accept header
+// is what decides whether the custom page is exercised at all.
+{
+  const html = { Accept: 'text/html,application/xhtml+xml', cookie: 'sb-probe-auth-token=abc' }
+  const missing = await fetch(`${BASE}/no-such-page`, { headers: html })
+  const body = await missing.text()
+
+  check('an unknown page returns 404, not 200', missing.status === 404, `HTTP ${missing.status}`)
+  check('and renders the branded error page', /Nothing here/.test(body), 'custom copy present')
+  check('with a way out', /Go to my drive/.test(body), 'action present')
+  check('and the right logo for the theme', /light-title\.png/.test(body), 'themed')
+
+  const dark = await fetch(`${BASE}/no-such-page`, {
+    headers: { ...html, cookie: 'color-mode=dark; sb-probe-auth-token=abc' },
+  })
+  check('the error page honours dark mode', /dark-title\.png/.test(await dark.text()), 'dark logo')
+
+  const signedOut = await fetch(`${BASE}/no-such-page`, {
+    headers: { Accept: 'text/html' },
+    redirect: 'manual',
+  })
+  check(
+    'a signed-out visitor is sent to login rather than shown the app',
+    signedOut.status === 302,
+    `HTTP ${signedOut.status}`,
+  )
+}
+
+// ── password sign-in, sign-up and reset ─────────────────────────────────────
+// Every fetch here sends no cookie, which is also the check that these routes
+// are public — the auth guard would answer 302 otherwise.
+for (const [label, path, marker] of [
+  ['the login page shows the email form outright', '/login', 'placeholder="Password"'],
+  ['and points a first-time recipient at sign-up', '/login', 'Create an account'],
+  ['sign-up is reachable', '/signup', 'Create your account'],
+  ['a reset can be requested', '/forgot-password', 'Send reset link'],
+  ['and a new password set', '/reset-password', 'Checking your link'],
+]) {
+  const res = await fetch(`${BASE}${path}`)
+  const body = await res.text()
+  check(label, res.status === 200 && body.includes(marker), `HTTP ${res.status}`)
+}
+
+// A share link can carry the address it was sent to, so the recipient does not
+// have to retype the one their access is matched on.
+const prefilled = await fetch(`${BASE}/signup?email=friend%40example.com`)
+check(
+  'sign-up prefills the address from the link',
+  (await prefilled.text()).includes('friend@example.com'),
+  'prefilled',
+)
 
 // ── login page does not flash for a returning visitor ───────────────────────
 // On a hard reload with an expired access token the auth middleware bounces to
@@ -965,9 +1034,7 @@ check(
 {
   const PLAIN = 'plain-user@hozza-cloud.test'
   const PLAIN_PW = 'Pl-' + Math.random().toString(36).slice(2) + '!Aa'
-  for (const u of (await admin.auth.admin.listUsers()).data.users) {
-    if (u.email === PLAIN) await admin.auth.admin.deleteUser(u.id)
-  }
+  await purgeTestUsers(PLAIN)
   const { data: plainUser } = await admin.auth.admin.createUser({
     email: PLAIN,
     password: PLAIN_PW,
@@ -1077,9 +1144,7 @@ for (const [label, body] of [
 // was shared with them rather than an empty one.
 const FRIEND = 'integration-friend@hozza-cloud.test'
 const FRIEND_PW = 'Fr1end-' + Math.random().toString(36).slice(2) + '!Aa'
-for (const u of (await admin.auth.admin.listUsers()).data.users) {
-  if (u.email === FRIEND) await admin.auth.admin.deleteUser(u.id)
-}
+await purgeTestUsers(FRIEND)
 const { data: friendUser } = await admin.auth.admin.createUser({
   email: FRIEND,
   password: FRIEND_PW,
@@ -1214,5 +1279,6 @@ for (const Key of createdKeys) {
 }
 console.log(`  \x1b[2mremoved ${removed} object(s) this run created\x1b[0m`)
 
+await sql.end()
 console.log(`\n  ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -1,5 +1,13 @@
 /** Routes reachable without a session. Public share links must stay open. */
-const PUBLIC = [/^\/login$/, /^\/confirm$/, /^\/s(\/|$)/]
+const PUBLIC = [
+  /^\/login$/,
+  /^\/confirm$/,
+  /^\/signup$/,
+  /^\/forgot-password$/,
+  // The recovery link lands here with a session in the URL fragment.
+  /^\/reset-password$/,
+  /^\/s(\/|$)/,
+]
 
 /**
  * Is there a Supabase session cookie on this request?

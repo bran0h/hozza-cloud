@@ -156,3 +156,49 @@
     }
   }
 }
+
+/*
+ * Suppressing the browser's autofill background.
+ *
+ * Three things make this awkward, and each defeated a simpler fix:
+ *
+ *  1. naive-ui injects its CSS at runtime, unlayered. An unlayered rule beats
+ *     every layered one regardless of specificity, so the same declarations
+ *     inside `@layer base` never applied at all. Hence: no @layer here.
+ *
+ *  2. naive-ui's input background is `inputColor`, which is transparent in the
+ *     light theme (alphaInput 0) and a 10% overlay in dark. There is no opaque
+ *     colour to paint over the autofill with — the field shows whatever surface
+ *     is behind it.
+ *
+ *  3. `background-clip: text` does hide it, but by clipping that near-white
+ *     background to the glyphs, leaving white text on a white field.
+ *
+ * So the field is reconstructed: an opaque surface underneath, the input's own
+ * translucent tint over it. Listed first paints on top.
+ */
+:root {
+  /* naive-ui light cardColor */
+  --autofill-base: #fff;
+}
+
+:root.dark {
+  /* naive-ui dark cardColor */
+  --autofill-base: rgb(24 24 28);
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--n-text-color, inherit);
+  caret-color: var(--n-caret-color, auto);
+  box-shadow:
+    0 0 0 1000px var(--n-color, transparent) inset,
+    0 0 0 1000px var(--autofill-base) inset;
+
+  /* Belt and braces for engines that ignore an inset shadow on autofill. */
+  transition: background-color 100000s ease-in-out 0s;
+}

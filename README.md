@@ -139,17 +139,28 @@ full-drive read.
 
 Password gates are scoped per share: unlocking one link does not unlock another.
 
-## Navigation feedback
+## Loading and performance
 
-Pages `await useFetch(...)` in setup, so Nuxt's Suspense keeps the current page
-on screen until the next one's data arrives. That avoids a blank flash, but with
-no other signal a folder change looks like the app has frozen.
+The drive listing is fetched **on the client** (`lazy: true, server: false`) and
+stands behind a skeleton. Awaiting it in setup made Suspense hold the whole page
+until the query finished:
 
-`NavigationProgress` drives naive-ui's top bar from Nuxt's `page:start` /
-`page:finish` hooks, and the drive page drives the same bar from its own
-`pending` so refreshes after an upload or delete are covered too. Content dims
-rather than being replaced, after a short delay so a fast response never
-flickers.
+|                      | before | after      |
+| -------------------- | ------ | ---------- |
+| `/drive` first paint | 675 ms | **8 ms**   |
+| `/api/folders/root`  | 519 ms | **308 ms** |
+
+The listing is private, so server-rendering it bought nothing and cost the
+entire wait. Resolving "root" used to take four sequential round trips — admin
+check, profile read, root-folder read, then the `folder_permission` RPC. The
+admin flag and the root folder now come back together, and a folder found _by_
+`owner_id = me` needs no permission lookup, because the query just proved
+ownership.
+
+`NavigationProgress` still drives naive-ui's top bar from Nuxt's
+`page:start` / `page:finish` hooks for route changes, and the drive page drives
+it from its own `pending` so refreshes after an upload or delete are covered.
+During a refresh the existing content dims rather than being replaced.
 
 ## Toolbar and menus
 

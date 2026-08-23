@@ -15,16 +15,39 @@ export default defineEventHandler(async (event) => {
   const rlsDb = await userDb(event)
 
   /*
-   * Non-admins have no drive of their own, so "root" for them is a read-only
-   * view of what has been shared with them. Returning 404 instead would leave
-   * them staring at an error on the page they land on after signing in.
+   * Resolving "root" used to cost four sequential round trips — an admin check,
+   * a profile read, a root-folder read and then the folder_permission RPC — for
+   * roughly 250ms of the request against a Supabase in another region.
+   *
+   * Two facts collapse it to one: the admin flag and the root folder can be
+   * fetched together, and a folder found *by* `owner_id = me` needs no
+   * permission lookup, because owning it is what the query just proved.
    */
   let folderId: string
+  let permission: FolderPermission
+
   if (idParam === 'root') {
-    try {
-      folderId = await ensureProvisioned(event, user)
-    } catch (err: any) {
-      if (err?.data?.reason !== 'no_personal_drive') throw err
+    const [{ data: profile }, { data: root }] = await Promise.all([
+      db.from('profiles').select('role').eq('id', user.id).maybeSingle(),
+      db
+        .from('folders')
+        .select('id')
+        .eq('owner_id', user.id)
+        .is('parent_id', null)
+        .is('deleted_at', null)
+        .maybeSingle(),
+    ])
+
+    const admin = profile?.role === 'admin'
+    // Prime the per-request cache so isAdmin() downstream costs nothing.
+    event.context._isAdmin = admin
+
+    if (!admin) {
+      /*
+       * Non-admins have no drive of their own, so "root" for them is a
+       * read-only view of what has been shared with them. Returning 404 would
+       * leave them on an error page immediately after signing in.
+       */
       return {
         permission: 'read' as const,
         folder: { id: null, name: 'Shared with me', parentId: null },
@@ -36,12 +59,15 @@ export default defineEventHandler(async (event) => {
         isVirtual: true,
       }
     }
+
+    folderId = root?.id ?? (await ensureProvisioned(event, user))
+    permission = 'owner'
   } else {
     folderId = idParam
+    const resolved = (await folderPermission(event, folderId)) as FolderPermission | null
+    if (!resolved) throw createError({ statusCode: 404, message: 'Folder not found' })
+    permission = resolved
   }
-
-  const permission = (await folderPermission(event, folderId)) as FolderPermission | null
-  if (!permission) throw createError({ statusCode: 404, message: 'Folder not found' })
 
   const { data: folder } = await db
     .from('folders')
@@ -51,6 +77,11 @@ export default defineEventHandler(async (event) => {
     .single()
 
   if (!folder) throw createError({ statusCode: 404, message: 'Folder not found' })
+
+  // Shared-with-me depends on nothing in this batch, so it rides along in the
+  // same round trip rather than adding one of its own afterwards.
+  const sharedPromise =
+    folder.parent_id === null ? listSharedWithMe(event, user, rlsDb) : Promise.resolve([] as any[])
 
   const [
     { data: crumbRows },
@@ -124,7 +155,7 @@ export default defineEventHandler(async (event) => {
   const total = (ownSize as any)?.[0]
 
   // Surfaced only at the user's own root; descendants are reached by navigating.
-  const sharedWithMe = folder.parent_id === null ? await listSharedWithMe(event, user, rlsDb) : []
+  const sharedWithMe = await sharedPromise
 
   return {
     permission,

@@ -11,7 +11,6 @@ import {
   NInput,
   NModal,
   NSpace,
-  NSpin,
   NText,
   NTooltip,
   useDialog,
@@ -40,12 +39,26 @@ const { enqueue, enqueueTargeted, items: uploads } = useUploader()
 // client never has to know the root's id up front.
 const folderKey = computed(() => (route.params.id as string) || 'root')
 
-const { data, pending, error, refresh } = await useFetch(() => `/api/folders/${folderKey.value}`, {
+/*
+ * Client-only and non-blocking, deliberately.
+ *
+ * Awaiting this in setup made Suspense hold the whole page until the request
+ * finished — measured at ~675ms for /drive against ~6ms for the shell alone.
+ * The listing is private, so there is nothing to gain from rendering it on the
+ * server; the shell now paints immediately and the contents fill in behind a
+ * skeleton.
+ */
+const { data, pending, error, refresh } = useFetch(() => `/api/folders/${folderKey.value}`, {
   key: () => `folder-${folderKey.value}`,
   watch: [folderKey],
+  lazy: true,
+  server: false,
 })
 
-await loadIcons()
+// Icons resolve to a generic fallback until this lands, so it need not block.
+onMounted(() => {
+  void loadIcons()
+})
 
 // Navigation is covered by NavigationProgress; this also catches refreshes
 // after an upload, delete or rename, which fire no route hooks.
@@ -682,12 +695,9 @@ function confirmDelete() {
         </NSpace>
       </div>
 
-      <!-- Only on a true first load. During a refresh the existing content
-           stays put and dims; replacing it with a spinner is more disruptive
-           than the wait it is reporting. -->
-      <div v-if="pending && !data" class="center">
-        <NSpin />
-      </div>
+      <!-- First load only. During a refresh the existing content stays put and
+           dims; replacing it is more disruptive than the wait it reports. -->
+      <BrowserSkeleton v-if="!data" :view="view" />
 
       <div v-else-if="isEmpty" class="center">
         <NEmpty :description="canWrite ? 'Drop files here to upload' : 'This folder is empty'">

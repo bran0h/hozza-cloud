@@ -7,7 +7,12 @@ import { PRESIGN_TTL } from '~~/shared/constants'
  * on every folder listing, and the set is small and changes rarely.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  /*
+   * No session required. The rule set is a public mapping of file types to
+   * decorative SVGs — nothing about it is private — and requiring a session
+   * meant every anonymous /s/:token visitor silently fell back to the generic
+   * icon for every file.
+   */
 
   const { data } = await adminDb(event)
     .from('file_type_icons')
@@ -21,6 +26,6 @@ export default defineEventHandler(async (event) => {
     rules[row.match_type]![String(row.match_value).toLowerCase()] = row.icon_key
   }
 
-  setResponseHeader(event, 'Cache-Control', `private, max-age=${PRESIGN_TTL.preview}`)
+  setResponseHeader(event, 'Cache-Control', `public, max-age=${PRESIGN_TTL.preview}`)
   return { rules, fallback: '/icons/filetypes/generic.svg' }
 })

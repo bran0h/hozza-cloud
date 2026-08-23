@@ -9,6 +9,13 @@ const mode = useThemeMode()
 // the header with no visible seam. #f5f5f5 is also naive-ui's light body colour.
 const headerBg = computed(() => (mode.value === 'dark' ? '#131418' : '#f5f5f5'))
 
+// The role is not in the session, so the admin entry point cannot be decided
+// until the profile lands. Non-blocking: the header renders without it.
+const { isAdmin, load: loadProfile } = useProfile()
+onMounted(() => {
+  void loadProfile()
+})
+
 const signingOut = ref(false)
 
 async function signOut() {
@@ -46,6 +53,29 @@ async function signOut() {
           <NText depth="3" class="text-[13px] max-[720px]:hidden">
             {{ user?.email }}
           </NText>
+
+          <NTooltip v-if="isAdmin" :delay="400">
+            <template #trigger>
+              <NButton quaternary size="small" aria-label="Admin" @click="navigateTo('/admin')">
+                <svg
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M8 5.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5zm0 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5z"
+                  />
+                  <path
+                    d="m6.9 1.5 2.2.001.28 1.53c.35.13.68.32.98.55l1.46-.53 1.1 1.9-1.18 1.02c.04.18.06.36.06.55s-.02.37-.06.55l1.18 1.02-1.1 1.9-1.46-.53c-.3.23-.63.42-.98.55L9.1 14.5H6.9l-.28-1.53a4 4 0 0 1-.98-.55l-1.46.53-1.1-1.9 1.18-1.02a3.7 3.7 0 0 1 0-1.1L3.08 6.95l1.1-1.9 1.46.53c.3-.23.63-.42.98-.55z"
+                    opacity=".55"
+                  />
+                </svg>
+              </NButton>
+            </template>
+            Admin
+          </NTooltip>
 
           <NTooltip :delay="400">
             <template #trigger>

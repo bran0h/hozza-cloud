@@ -22,14 +22,14 @@ export async function listShareFolder(event: H3Event, share: ResolvedShare, fold
   const [{ data: folders }, { data: files }, { data: crumbRows }] = await Promise.all([
     db
       .from('folders')
-      .select('id, name, created_at, updated_at')
+      .select('id, name, created_at, updated_at, visitor_hash')
       .eq('parent_id', folderId)
       .is('deleted_at', null)
       .order('name'),
     db
       .from('files')
       .select(
-        'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at',
+        'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at, visitor_hash',
       )
       .eq('folder_id', folderId)
       .is('deleted_at', null)
@@ -63,17 +63,27 @@ export async function listShareFolder(event: H3Event, share: ResolvedShare, fold
     ]),
   )
 
+  /*
+   * `mine` tells the client which rows this visitor added, so it can offer a
+   * delete on those and nothing else. The hash itself never leaves the server —
+   * it is the credential the delete endpoints check.
+   */
+  const mine = visitorHash(event)
+  const isMine = (row: any) => Boolean(mine && row.visitor_hash && row.visitor_hash === mine)
+  const strip = ({ visitor_hash: _drop, ...rest }: any) => rest
+
   return {
     permission: share.permission,
     folder: { id: folder.id, name: folder.name, parentId: folder.parent_id },
     breadcrumbs,
     isRoot: folderId === share.folderId,
     folders: (folders ?? []).map((f: any) => ({
-      ...f,
+      ...strip(f),
       size_bytes: sizeByFolder.get(f.id)?.size ?? 0,
       file_count: sizeByFolder.get(f.id)?.files ?? 0,
+      mine: isMine(f),
     })),
-    files: files ?? [],
+    files: (files ?? []).map((f: any) => ({ ...strip(f), mine: isMine(f) })),
     share: { permission: share.permission, expiresAt: share.expiresAt },
   }
 }

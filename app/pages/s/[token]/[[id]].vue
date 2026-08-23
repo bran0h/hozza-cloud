@@ -4,13 +4,17 @@ import {
   NBreadcrumbItem,
   NButton,
   NCard,
+  NDropdown,
   NEmpty,
   NInput,
+  NModal,
   NResult,
   NSpace,
   NText,
+  useDialog,
   useMessage,
 } from 'naive-ui'
+import type { DropdownOption } from 'naive-ui'
 import { sortItems } from '~/composables/useDrivePrefs'
 import type { FileRow, FolderRow, ShareListing } from '~~/shared/types'
 
@@ -18,6 +22,9 @@ definePageMeta({ layout: false })
 
 const route = useRoute()
 const message = useMessage()
+const dialog = useDialog()
+const supabase = useSupabaseClient()
+const user = useSupabaseUser()
 const { load: loadIcons } = useIcons()
 const { sortKey, sortDir } = useDrivePrefs()
 const mode = useThemeMode()
@@ -103,6 +110,132 @@ function openFile(id: string) {
   window.open(`/api/share/${token.value}/files/${id}/url`, '_blank', 'noopener')
 }
 
+// ── context menu ────────────────────────────────────────────────────────────
+/*
+ * The share view had no menu at all: right-click fell through to the browser's
+ * own, and the card's kebab emitted an event nothing listened for. Everything
+ * offered here is something the visitor can actually do — download always,
+ * remove only for what they added themselves.
+ */
+const menu = reactive({ show: false, x: 0, y: 0 })
+const target = ref<{ kind: 'file' | 'folder'; id: string; name: string; mine: boolean } | null>(
+  null,
+)
+
+function openMenu(
+  e: MouseEvent,
+  kind: 'file' | 'folder',
+  row: { id: string; name: string; mine?: boolean },
+) {
+  target.value = { kind, id: row.id, name: row.name, mine: Boolean(row.mine) }
+  menu.show = false
+  menu.x = e.clientX
+  menu.y = e.clientY
+  // Re-show next tick, or naive-ui keeps the previous position.
+  nextTick(() => {
+    menu.show = true
+  })
+}
+
+const menuOptions = computed<DropdownOption[]>(() => {
+  const t = target.value
+  if (!t) return []
+
+  const options: DropdownOption[] =
+    t.kind === 'file'
+      ? [
+          { label: 'Open', key: 'open' },
+          { label: 'Download', key: 'download' },
+        ]
+      : [{ label: 'Open', key: 'open' }]
+
+  // Deleting is offered only for what this visitor added, and only on links
+  // that accept uploads — the server enforces both regardless.
+  if (canUpload.value && t.mine) {
+    options.push({ type: 'divider', key: 'd0' }, { label: 'Remove', key: 'remove' })
+  }
+  return options
+})
+
+function onMenuSelect(key: string) {
+  menu.show = false
+  const t = target.value
+  if (!t) return
+
+  if (key === 'open') return t.kind === 'file' ? openFile(t.id) : openFolder(t.id)
+  if (key === 'download') return download(t.id)
+  if (key === 'remove') return confirmRemove(t)
+}
+
+function download(id: string) {
+  window.location.href = `/api/share/${token.value}/files/${id}/url?download=1`
+}
+
+function confirmRemove(t: { kind: 'file' | 'folder'; id: string; name: string }) {
+  dialog.warning({
+    title: t.kind === 'file' ? 'Remove this file?' : 'Remove this folder?',
+    content: `“${t.name}” goes to the owner's trash. You will not be able to restore it yourself.`,
+    positiveText: 'Remove',
+    negativeText: 'Keep',
+    onPositiveClick: async () => {
+      try {
+        await $fetch(
+          t.kind === 'file'
+            ? `/api/share/${token.value}/files/${t.id}`
+            : `/api/share/${token.value}/folders/${t.id}`,
+          { method: 'DELETE' },
+        )
+        await refresh()
+        message.success('Removed')
+      } catch (e: any) {
+        message.error(e?.data?.message ?? 'Could not remove that')
+      }
+    },
+  })
+}
+
+// ── new folder (upload-permission links only) ───────────────────────────────
+const showNewFolder = ref(false)
+const newFolderName = ref('')
+const creating = ref(false)
+
+async function createFolder() {
+  const name = newFolderName.value.trim()
+  if (!name || !data.value) return
+  creating.value = true
+  try {
+    await $fetch(`/api/share/${token.value}/folders`, {
+      method: 'POST',
+      body: { parentId: data.value.folder.id, name },
+    })
+    showNewFolder.value = false
+    newFolderName.value = ''
+    await refresh()
+  } catch (e: any) {
+    message.error(e?.data?.message ?? 'Could not create the folder')
+  } finally {
+    creating.value = false
+  }
+}
+
+// ── session ─────────────────────────────────────────────────────────────────
+/*
+ * A share page carries no app chrome, so someone who followed a link while
+ * signed in had no way to sign out or reach their own drive from here.
+ */
+const signingOut = ref(false)
+
+async function signOut() {
+  signingOut.value = true
+  try {
+    await supabase.auth.signOut({ scope: 'local' })
+  } catch {
+    // A failed revoke must not strand someone on a page they think they left.
+  } finally {
+    window.location.reload()
+  }
+}
+
 // ── upload (upload-permission links only) ───────────────────────────────────
 const fileInput = ref<HTMLInputElement>()
 const { enqueue, items: uploads } = useUploader()
@@ -131,7 +264,18 @@ watch(
   <div class="min-h-screen" :style="{ backgroundColor: pageBg }">
     <header class="flex items-center justify-between border-b border-line px-5 py-3">
       <BrandLogo :height="26" />
-      <ThemeToggle />
+      <div class="flex items-center gap-2">
+        <!-- Only for someone who is signed in: an anonymous visitor has no
+             session to leave and no drive to go to. -->
+        <template v-if="user">
+          <NText depth="3" class="text-xs max-[620px]:hidden">{{ user.email }}</NText>
+          <NButton size="small" quaternary @click="navigateTo('/drive')"> My drive </NButton>
+          <NButton size="small" quaternary :loading="signingOut" @click="signOut">
+            Sign out
+          </NButton>
+        </template>
+        <ThemeToggle />
+      </div>
     </header>
 
     <main class="mx-auto max-w-[1200px] px-5 pt-6 pb-16">
@@ -182,9 +326,10 @@ watch(
             </NBreadcrumbItem>
           </NBreadcrumb>
 
-          <NButton v-if="canUpload" size="small" type="primary" @click="pickFiles">
-            Upload
-          </NButton>
+          <div v-if="canUpload" class="flex items-center gap-2">
+            <NButton size="small" @click="showNewFolder = true"> New folder </NButton>
+            <NButton size="small" type="primary" @click="pickFiles"> Upload </NButton>
+          </div>
         </div>
 
         <NEmpty
@@ -208,6 +353,7 @@ watch(
                 :key="f.id"
                 :folder="f"
                 @open="openFolder(f.id)"
+                @contextmenu="openMenu($event, 'folder', f)"
               />
             </div>
           </section>
@@ -223,12 +369,41 @@ watch(
                 :file="f"
                 :thumb-src="`/api/share/${token}/files/${f.id}/url?variant=thumb`"
                 @open="openFile(f.id)"
+                @contextmenu="openMenu($event, 'file', f)"
               />
             </div>
           </section>
         </template>
       </template>
     </main>
+
+    <NDropdown
+      trigger="manual"
+      placement="bottom-start"
+      :show="menu.show"
+      :x="menu.x"
+      :y="menu.y"
+      :options="menuOptions"
+      @select="onMenuSelect"
+      @clickoutside="menu.show = false"
+    />
+
+    <NModal
+      v-model:show="showNewFolder"
+      preset="dialog"
+      title="New folder"
+      positive-text="Create"
+      negative-text="Cancel"
+      :loading="creating"
+      @positive-click="createFolder"
+    >
+      <NInput
+        v-model:value="newFolderName"
+        placeholder="Folder name"
+        autofocus
+        @keydown.enter="createFolder"
+      />
+    </NModal>
 
     <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
     <BrowserUploadQueue />

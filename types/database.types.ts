@@ -177,9 +177,11 @@ export type Database = {
           owner_id: string
           preview_status: Database["public"]["Enums"]["preview_status"]
           preview_updated_at: string | null
+          share_id: string | null
           size_bytes: number
           status: Database["public"]["Enums"]["file_status"]
           updated_at: string
+          visitor_hash: string | null
           width: number | null
         }
         Insert: {
@@ -196,9 +198,11 @@ export type Database = {
           owner_id: string
           preview_status?: Database["public"]["Enums"]["preview_status"]
           preview_updated_at?: string | null
+          share_id?: string | null
           size_bytes: number
           status?: Database["public"]["Enums"]["file_status"]
           updated_at?: string
+          visitor_hash?: string | null
           width?: number | null
         }
         Update: {
@@ -215,9 +219,11 @@ export type Database = {
           owner_id?: string
           preview_status?: Database["public"]["Enums"]["preview_status"]
           preview_updated_at?: string | null
+          share_id?: string | null
           size_bytes?: number
           status?: Database["public"]["Enums"]["file_status"]
           updated_at?: string
+          visitor_hash?: string | null
           width?: number | null
         }
         Relationships: [
@@ -233,6 +239,13 @@ export type Database = {
             columns: ["owner_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "files_share_id_fkey"
+            columns: ["share_id"]
+            isOneToOne: false
+            referencedRelation: "folder_shares"
             referencedColumns: ["id"]
           },
         ]
@@ -307,7 +320,9 @@ export type Database = {
           name: string
           owner_id: string
           parent_id: string | null
+          share_id: string | null
           updated_at: string
+          visitor_hash: string | null
         }
         Insert: {
           ancestor_ids?: string[]
@@ -318,7 +333,9 @@ export type Database = {
           name: string
           owner_id: string
           parent_id?: string | null
+          share_id?: string | null
           updated_at?: string
+          visitor_hash?: string | null
         }
         Update: {
           ancestor_ids?: string[]
@@ -329,7 +346,9 @@ export type Database = {
           name?: string
           owner_id?: string
           parent_id?: string | null
+          share_id?: string | null
           updated_at?: string
+          visitor_hash?: string | null
         }
         Relationships: [
           {
@@ -344,6 +363,13 @@ export type Database = {
             columns: ["parent_id"]
             isOneToOne: false
             referencedRelation: "folders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "folders_share_id_fkey"
+            columns: ["share_id"]
+            isOneToOne: false
+            referencedRelation: "folder_shares"
             referencedColumns: ["id"]
           },
         ]

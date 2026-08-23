@@ -26,6 +26,31 @@ export default defineNuxtConfig({
     scheduledTasks: { '0 3 * * *': ['storage:maintenance'] },
   },
 
+  app: {
+    head: {
+      link: [
+        /*
+         * The SVG is what modern browsers actually use — it stays sharp at any
+         * tab size and needs no per-density variants. The PNG and the .ico are
+         * fallbacks, and /favicon.ico is kept at the root because browsers ask
+         * for that path directly whether or not a link tag says so.
+         */
+        { rel: 'icon', type: 'image/svg+xml', href: '/favicon/favicon.svg' },
+        { rel: 'icon', type: 'image/png', sizes: '96x96', href: '/favicon/favicon-96x96.png' },
+        { rel: 'shortcut icon', href: '/favicon.ico' },
+        { rel: 'apple-touch-icon', sizes: '180x180', href: '/favicon/apple-touch-icon.png' },
+        { rel: 'manifest', href: '/favicon/site.webmanifest' },
+      ],
+      meta: [
+        // Matches the header colours in app/layouts/default.vue, so the browser
+        // chrome does not sit against a strip of the wrong shade.
+        { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f5f5f5' },
+        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#131418' },
+        { name: 'apple-mobile-web-app-title', content: 'Hozzacloud' },
+      ],
+    },
+  },
+
   runtimeConfig: {
     // server-only — never expose these
     r2: {

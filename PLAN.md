@@ -1072,6 +1072,27 @@ where s.audience = 'email'
 
 Only top-level shared folders are listed; descendants are reached by navigating in.
 
+### 8.4b Tailwind utilities lose to naive-ui
+
+Tailwind v4 puts everything in `@layer utilities`. naive-ui injects its
+component CSS at runtime, **unlayered** — and an unlayered rule beats every
+layered rule regardless of specificity. A utility on a naive-ui component root
+therefore loses to anything that component declares about itself, silently.
+
+Two live bugs came from this:
+
+- `<NCard class="fixed right-5 bottom-5 w-[330px]">` on the upload queue —
+  `.n-card` declares `position: relative; width: 100%`, so the queue rendered in
+  page flow at full width. It looked correct before the Tailwind conversion only
+  because scoped CSS is unlayered.
+- `[&_.n-tabs-nav]:hidden` to hide a one-tab strip — `.n-tabs-nav { display: flex }`
+  won, so the tab stayed visible.
+
+**Rule: layout goes on a plain wrapper element, never on an `<N*>` root.** Where
+the component declares nothing (`max-width` on a card, `w-full` on `NSpace`)
+utilities still work. `test/unit/naive-layout.test.ts` enforces the positioning
+and `NCard` width cases.
+
 ### 8.5 Revocation while someone is watching
 
 A listing is only true at the instant it was fetched, and the drive view fetches

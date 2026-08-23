@@ -97,7 +97,9 @@ describe('list table layout', () => {
       resolve(__dirname, '../../app/components/browser/ItemRow.vue'),
       'utf8',
     )
-    const rowTracks = /\.row\s*\{[^}]*?grid-template-columns:\s*([^;]+);/s.exec(rowStyle)?.[1]
+    const rowTracks = /\.browser-row\s*\{[^}]*?grid-template-columns:\s*([^;]+);/s.exec(
+      rowStyle,
+    )?.[1]
     const headTracks = /\.list-head\s*\{[^}]*?grid-template-columns:\s*([^;]+);/s.exec(style)?.[1]
     // Different track sets means the header labels sit over the wrong columns.
     expect(headTracks?.trim()).toBe(rowTracks?.trim())

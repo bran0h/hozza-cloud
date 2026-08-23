@@ -77,31 +77,17 @@ defineExpose({ flush })
       <NButton :disabled="!draft.trim()" @click="add"> Add </NButton>
     </NInputGroup>
 
-    <NText v-if="error" type="error" class="hint">
+    <NText v-if="error" type="error" class="mt-1.5 block text-xs">
       {{ error }}
     </NText>
-    <NText v-else depth="3" class="hint">
+    <NText v-else depth="3" class="mt-1.5 block text-xs">
       Press Enter to add. They sign in with Google using that address.
     </NText>
 
-    <div v-if="emails.length" class="tags">
+    <div v-if="emails.length" class="mt-2.5 flex flex-wrap gap-1.5">
       <NTag v-for="email in emails" :key="email" closable size="small" round @close="remove(email)">
         {{ email }}
       </NTag>
     </div>
   </div>
 </template>
-
-<style scoped>
-.hint {
-  display: block;
-  font-size: 12px;
-  margin-top: 6px;
-}
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-</style>

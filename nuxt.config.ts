@@ -1,4 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import tailwindcss from '@tailwindcss/vite'
+
 export default defineNuxtConfig({
   modules: ['@nuxtjs/supabase', '@nuxt/eslint'],
   devtools: { enabled: true },
@@ -27,7 +29,10 @@ export default defineNuxtConfig({
   },
   compatibilityDate: '2025-07-15',
 
+  css: ['~/assets/css/main.css'],
+
   vite: {
+    plugins: [tailwindcss()],
     optimizeDeps: { include: import.meta.dev ? ['naive-ui', 'vueuc'] : [] },
   },
 

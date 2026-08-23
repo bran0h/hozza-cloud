@@ -110,14 +110,14 @@ watch(
 </script>
 
 <template>
-  <div class="page" :style="{ backgroundColor: pageBg }">
-    <header class="bar">
+  <div class="min-h-screen" :style="{ backgroundColor: pageBg }">
+    <header class="flex items-center justify-between border-b border-line px-5 py-3">
       <BrandLogo :height="26" />
       <ThemeToggle />
     </header>
 
-    <main class="body">
-      <NCard v-if="needsPassword" class="gate">
+    <main class="mx-auto max-w-[1200px] px-5 pt-6 pb-16">
+      <NCard v-if="needsPassword" class="mx-auto mt-[12vh] max-w-[360px]">
         <NSpace vertical size="large">
           <NText strong> This link is password protected </NText>
           <NInput
@@ -147,7 +147,7 @@ watch(
       />
 
       <template v-else-if="data">
-        <div class="toolbar">
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-4 select-none">
           <NBreadcrumb>
             <NBreadcrumbItem @click="navigateTo(`/s/${token}`)">
               {{ data.breadcrumbs.length || !data.isRoot ? 'Shared' : data.folder.name }}
@@ -180,9 +180,11 @@ watch(
         </NEmpty>
 
         <template v-else>
-          <section v-if="sortedFolders.length" class="section">
-            <NText depth="3" class="label"> Folders </NText>
-            <div class="grid">
+          <section v-if="sortedFolders.length" class="mb-7">
+            <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
+              Folders
+            </NText>
+            <div class="browser-grid">
               <BrowserFolderCard
                 v-for="f in sortedFolders"
                 :key="f.id"
@@ -192,9 +194,11 @@ watch(
             </div>
           </section>
 
-          <section v-if="sortedFiles.length" class="section">
-            <NText depth="3" class="label"> Files </NText>
-            <div class="grid">
+          <section v-if="sortedFiles.length" class="mb-7">
+            <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
+              Files
+            </NText>
+            <div class="browser-grid">
               <BrowserFileCard
                 v-for="f in sortedFiles"
                 :key="f.id"
@@ -212,58 +216,3 @@ watch(
     <BrowserUploadQueue />
   </div>
 </template>
-
-<style scoped>
-.page {
-  min-height: 100vh;
-}
-.bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.18));
-}
-.body {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px 20px 64px;
-}
-.gate {
-  max-width: 360px;
-  margin: 12vh auto 0;
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 20px;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.section {
-  margin-bottom: 28px;
-}
-.label {
-  display: block;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 10px;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
-  gap: 14px;
-}
-@media (max-width: 700px) {
-  .grid {
-    --card-min: 132px;
-    gap: 10px;
-  }
-}
-</style>

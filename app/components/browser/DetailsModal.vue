@@ -115,22 +115,22 @@ const rows = computed(() => {
         {{ failed }}
       </NText>
 
-      <div v-else-if="details" class="wrap">
-        <div class="hero">
+      <div v-else-if="details" class="min-h-[120px]">
+        <div class="mb-4.5 flex items-center gap-3">
           <img
             v-if="!isFolder && details.previewStatus === 'ready'"
             :src="`/api/files/${details.id}/url?variant=thumb`"
             :alt="''"
-            class="thumb"
+            class="size-14 flex-none rounded-lg object-cover"
           />
           <img
             v-else
             :src="isFolder ? '/icons/filetypes/folder.svg' : '/icons/filetypes/generic.svg'"
             :alt="''"
-            class="icon"
+            class="size-11 flex-none opacity-85"
             aria-hidden="true"
           />
-          <div class="title">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
             <NText strong>
               {{ details.name }}
             </NText>
@@ -144,22 +144,24 @@ const rows = computed(() => {
           </div>
         </div>
 
-        <dl class="rows">
+        <dl
+          class="m-0 grid grid-cols-[116px_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px] max-[480px]:grid-cols-1"
+        >
           <template v-for="[label, value] in rows" :key="label">
-            <dt>{{ label }}</dt>
-            <dd>
+            <dt class="opacity-60 max-[480px]:mt-2">{{ label }}</dt>
+            <dd class="m-0 flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
               <NAvatar
                 v-if="label === 'Owner' && details.owner?.avatar_url"
                 :src="details.owner.avatar_url"
                 :size="18"
                 round
-                class="av"
+                class="flex-none"
               />
-              <span :class="{ mono: label === 'Checksum' }">{{ value }}</span>
+              <span :class="label === 'Checksum' ? 'font-mono text-xs' : ''">{{ value }}</span>
               <NText
                 v-if="label === 'Owner' && details.owner?.full_name && details.owner?.email"
                 depth="3"
-                class="sub"
+                class="text-xs"
               >
                 {{ details.owner.email }}
               </NText>
@@ -170,75 +172,3 @@ const rows = computed(() => {
     </NSpin>
   </NModal>
 </template>
-
-<style scoped>
-.wrap {
-  min-height: 120px;
-}
-.hero {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-.thumb {
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 8px;
-  flex: none;
-}
-.icon {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  opacity: 0.85;
-}
-.title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.rows {
-  display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
-  gap: 8px 16px;
-  margin: 0;
-  font-size: 13px;
-}
-dt {
-  opacity: 0.6;
-}
-dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-}
-.sub {
-  font-size: 12px;
-}
-.av {
-  flex: none;
-}
-
-@media (max-width: 480px) {
-  .rows {
-    grid-template-columns: 1fr;
-    gap: 2px 0;
-  }
-  dt {
-    margin-top: 8px;
-  }
-}
-</style>

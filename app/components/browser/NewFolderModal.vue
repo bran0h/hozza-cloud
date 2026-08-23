@@ -141,7 +141,7 @@ async function copyLink() {
   >
     <!-- ── after creation, when a link was requested ───────────────── -->
     <NSpace v-if="createdLink" vertical size="large">
-      <NText depth="3" class="muted">
+      <NText depth="3" class="text-[13px]">
         “{{ name }}” is ready. Anyone with this link can open it.
       </NText>
       <NInputGroup>
@@ -159,22 +159,22 @@ async function copyLink() {
 
       <NTabs v-model:value="tab" type="segment" size="small" animated>
         <NTabPane name="private" tab="Private">
-          <NText depth="3" class="pane muted">
+          <NText depth="3" class="block pt-3.5 text-[13px]">
             Only you can see this folder. You can share it later from its Share menu.
           </NText>
         </NTabPane>
 
         <NTabPane name="link" tab="Share by link">
-          <div class="pane">
+          <div class="block pt-3.5">
             <ShareOptionsFields v-model="linkOptions" />
           </div>
         </NTabPane>
 
         <NTabPane name="invite" tab="Share by invite">
-          <NSpace vertical size="large" class="pane">
+          <NSpace vertical size="large" class="block pt-3.5">
             <ShareEmailInvites ref="emailInvites" v-model="emails" />
             <div v-if="emails.length">
-              <NText depth="3" class="lbl"> They can </NText>
+              <NText depth="3" class="mb-2 block text-xs"> They can </NText>
               <NRadioGroup v-model:value="emailPermission">
                 <NSpace size="small">
                   <NRadio value="read"> View and download </NRadio>
@@ -195,18 +195,3 @@ async function copyLink() {
     </NSpace>
   </NModal>
 </template>
-
-<style scoped>
-.lbl {
-  display: block;
-  font-size: 12px;
-  margin-bottom: 8px;
-}
-.muted {
-  font-size: 13px;
-}
-.pane {
-  display: block;
-  padding-top: 14px;
-}
-</style>

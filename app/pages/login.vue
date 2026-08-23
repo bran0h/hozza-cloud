@@ -97,8 +97,11 @@ async function signIn() {
 </script>
 
 <template>
-  <div class="wrap" :style="{ backgroundColor: pageBg }">
-    <div class="toggle">
+  <div
+    class="flex min-h-screen flex-col items-center justify-center gap-7 p-6"
+    :style="{ backgroundColor: pageBg }"
+  >
+    <div class="fixed top-4 right-4">
       <ThemeToggle />
     </div>
     <BrandLogo :height="38" />
@@ -124,20 +127,3 @@ async function signIn() {
     </NCard>
   </div>
 </template>
-
-<style scoped>
-.toggle {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-}
-.wrap {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 28px;
-  padding: 24px;
-}
-</style>

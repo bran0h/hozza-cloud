@@ -42,7 +42,12 @@ const LABEL: Record<string, string> = {
 
 <template>
   <Transition name="slide">
-    <NCard v-if="visible" class="queue" size="small" :bordered="true">
+    <NCard
+      v-if="visible"
+      class="fixed right-5 bottom-5 z-500 max-h-[50vh] w-[330px] overflow-auto max-[620px]:inset-x-2.5 max-[620px]:max-h-[42vh] max-[620px]:w-auto"
+      size="small"
+      :bordered="true"
+    >
       <template #header>
         <span style="font-size: 13px">
           {{
@@ -54,10 +59,14 @@ const LABEL: Record<string, string> = {
         <NButton text size="tiny" @click="clearFinished"> Clear </NButton>
       </template>
 
-      <ul class="list">
-        <li v-for="item in shown" :key="item.id" class="row">
-          <div class="top">
-            <span class="fname" :title="item.file.name">{{ item.file.name }}</span>
+      <ul class="m-0 flex list-none flex-col gap-3 p-0">
+        <li v-for="item in shown" :key="item.id" class="flex flex-col gap-1">
+          <div class="flex items-center justify-between gap-2">
+            <span
+              class="overflow-hidden text-xs whitespace-nowrap text-ellipsis"
+              :title="item.file.name"
+              >{{ item.file.name }}</span
+            >
             <NButton
               v-if="['queued', 'thumbnailing', 'uploading'].includes(item.state)"
               text
@@ -75,13 +84,13 @@ const LABEL: Record<string, string> = {
             :height="4"
             :show-indicator="false"
           />
-          <NText :type="item.state === 'error' ? 'error' : 'default'" depth="3" class="state">
+          <NText :type="item.state === 'error' ? 'error' : 'default'" depth="3" class="text-[11px]">
             {{ item.error || LABEL[item.state] }}
           </NText>
         </li>
       </ul>
 
-      <NText v-if="hidden > 0" depth="3" class="more">
+      <NText v-if="hidden > 0" depth="3" class="mt-2.5 block text-xs">
         {{ hidden }} more{{ failed ? ` · ${failed} failed` : '' }}
       </NText>
     </NCard>
@@ -89,61 +98,7 @@ const LABEL: Record<string, string> = {
 </template>
 
 <style scoped>
-.queue {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  width: 330px;
-  z-index: 500;
-  max-height: 50vh;
-  overflow: auto;
-}
-
-/* Full width on a phone, and shorter — a floating 330px card wastes most of a
-   narrow screen and still manages to cover the content behind it. */
-@media (max-width: 620px) {
-  .queue {
-    right: 10px;
-    bottom: 10px;
-    left: 10px;
-    width: auto;
-    max-height: 42vh;
-  }
-}
-
-.more {
-  display: block;
-  margin-top: 10px;
-  font-size: 12px;
-}
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.fname {
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.state {
-  font-size: 11px;
-}
+/* Vue transition hooks cannot be expressed as utilities. */
 .slide-enter-active,
 .slide-leave-active {
   transition:

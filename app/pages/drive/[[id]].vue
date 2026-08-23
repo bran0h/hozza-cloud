@@ -540,8 +540,8 @@ function confirmDelete() {
 
 <template>
   <div
-    class="browser"
-    :class="{ busy: pending }"
+    class="relative min-h-[calc(100vh-104px)] transition-opacity duration-150 delay-[120ms] motion-reduce:transition-none"
+    :class="pending ? 'pointer-events-none opacity-55' : ''"
     :aria-busy="pending"
     @dragenter.prevent="onDragEnter"
     @dragleave.prevent="onDragLeave"
@@ -549,12 +549,14 @@ function confirmDelete() {
     @drop.prevent="onDrop"
     @contextmenu.prevent="openContextMenu($event)"
   >
-    <div v-if="error" class="center">
+    <div v-if="error" class="grid place-items-center py-16">
       <NEmpty :description="(error as any)?.data?.message ?? 'Could not open this folder'" />
     </div>
 
     <template v-else>
-      <div class="toolbar">
+      <div
+        class="mb-5 flex flex-wrap items-center justify-between gap-4 max-[760px]:flex-col max-[760px]:items-stretch max-[760px]:gap-2.5"
+      >
         <NBreadcrumb>
           <NBreadcrumbItem @click="navigateTo('/drive')">
             {{ data?.isVirtual ? 'Shared with me' : 'My Drive' }}
@@ -571,7 +573,7 @@ function confirmDelete() {
           </NBreadcrumbItem>
         </NBreadcrumb>
 
-        <NSpace :size="10" align="center" class="actions">
+        <NSpace :size="10" align="center" class="min-w-0 max-[760px]:justify-start">
           <!-- Touch has no right-click, so the background menu (sort, view,
                share this folder) needs a control of its own. -->
           <NTooltip :delay="400">
@@ -699,7 +701,7 @@ function confirmDelete() {
            dims; replacing it is more disruptive than the wait it reports. -->
       <BrowserSkeleton v-if="!data" :view="view" />
 
-      <div v-else-if="isEmpty" class="center">
+      <div v-else-if="isEmpty" class="grid place-items-center py-16">
         <NEmpty :description="canWrite ? 'Drop files here to upload' : 'This folder is empty'">
           <template v-if="canWrite" #extra>
             <NButton size="small" @click="pickFiles"> Choose files </NButton>
@@ -710,9 +712,11 @@ function confirmDelete() {
       <template v-else>
         <!-- Folders other people shared with this account, shown at their
              own root so a non-admin lands somewhere useful. -->
-        <section v-if="data?.isRoot && data?.sharedWithMe?.length" class="section">
-          <NText depth="3" class="label"> Shared with me </NText>
-          <div class="grid">
+        <section v-if="data?.isRoot && data?.sharedWithMe?.length" class="mb-7 max-[760px]:mb-5">
+          <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
+            Shared with me
+          </NText>
+          <div class="browser-grid">
             <BrowserFolderCard
               v-for="f in data.sharedWithMe"
               :key="f.id"
@@ -727,9 +731,11 @@ function confirmDelete() {
 
         <!-- Grid -->
         <template v-if="view === 'grid'">
-          <section v-if="sortedFolders.length" class="section">
-            <NText depth="3" class="label"> Folders </NText>
-            <div class="grid">
+          <section v-if="sortedFolders.length" class="mb-7 max-[760px]:mb-5">
+            <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
+              Folders
+            </NText>
+            <div class="browser-grid">
               <BrowserFolderCard
                 v-for="f in sortedFolders"
                 :key="f.id"
@@ -742,9 +748,11 @@ function confirmDelete() {
             </div>
           </section>
 
-          <section v-if="sortedFiles.length" class="section">
-            <NText depth="3" class="label"> Files </NText>
-            <div class="grid">
+          <section v-if="sortedFiles.length" class="mb-7 max-[760px]:mb-5">
+            <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
+              Files
+            </NText>
+            <div class="browser-grid">
               <BrowserFileCard
                 v-for="f in sortedFiles"
                 :key="f.id"
@@ -759,8 +767,11 @@ function confirmDelete() {
         </template>
 
         <!-- List -->
-        <div v-else class="list-scroll">
-          <div class="list">
+        <div
+          v-else
+          class="overflow-x-auto [overscroll-behavior-x:contain] [-webkit-overflow-scrolling:touch]"
+        >
+          <div class="flex flex-col gap-0.5">
             <div class="list-head">
               <button
                 v-for="c in COLUMNS"
@@ -809,7 +820,10 @@ function confirmDelete() {
       </template>
     </template>
 
-    <div v-if="dragging" class="dropzone">
+    <div
+      v-if="dragging"
+      class="pointer-events-none absolute inset-0 z-400 grid place-items-center rounded-xl border-2 border-dashed border-brand bg-brand/8 text-[15px] font-medium select-none"
+    >
       <span>Drop files or folders to upload</span>
     </div>
 
@@ -875,172 +889,69 @@ function confirmDelete() {
 </template>
 
 <style scoped>
-.browser {
-  position: relative;
-  min-height: calc(100vh - 104px);
-}
-
 /*
- * Fades rather than blanks. The delay means a fast response never flickers —
- * only a wait long enough to notice gets a visible state change.
+ * The list header's track definition must match ItemRow's `.browser-row`
+ * exactly — a test asserts the two strings are identical, which is far easier
+ * to read as CSS than as an arbitrary Tailwind value repeated across files.
  */
-.browser.busy {
-  opacity: 0.55;
-  pointer-events: none;
-  transition: opacity 0.15s ease 0.12s;
-}
-@media (prefers-reduced-motion: reduce) {
-  .browser.busy {
-    transition: none;
-  }
-}
-/* Chrome is for clicking, not reading — but leave form fields selectable. */
-.toolbar,
-.label,
-.dropzone {
-  user-select: none;
-  -webkit-user-select: none;
-}
-.toolbar :where(input, textarea) {
-  user-select: text;
-  -webkit-user-select: text;
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 20px;
-}
-.section {
-  margin-bottom: 28px;
-}
-.label {
-  display: block;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 10px;
-}
-/*
- * auto-fill + minmax rather than fixed breakpoints: the column count then
- * follows the actual available width continuously, so it stays right at any
- * viewport and inside a narrowed window, not just at the sizes we guessed.
- */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
-  gap: 14px;
-}
-@media (max-width: 700px) {
-  .grid {
-    --card-min: 132px;
-    gap: 10px;
-  }
-}
-@media (min-width: 1800px) {
-  .grid {
-    --card-min: 190px;
-  }
-}
-
-/* Column widths mirror ItemRow.vue — they must stay in step or the header
-   drifts out of alignment with the rows beneath it. */
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-/*
- * Scroll the table sideways rather than dropping columns. Hiding "Uploaded by"
- * and the dates on a narrow screen removed the reason to be in list view at
- * all; the grid already covers "just show me the files".
- */
-.list-scroll {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-}
 .list-head {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) 120px 150px 88px 160px 160px 36px;
+
   /* Matches ItemRow.vue — the two must stay in step. */
   min-width: 980px;
   gap: 12px;
   padding: 0 12px 8px;
+  margin-bottom: 6px;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   opacity: 0.55;
   user-select: none;
   -webkit-user-select: none;
-  border-bottom: 1px solid var(--n-border-color, rgba(128, 128, 128, 0.18));
-  margin-bottom: 6px;
+  border-bottom: 1px solid var(--color-line);
 }
+
 .col-btn {
-  appearance: none;
-  background: none;
-  border: 0;
-  padding: 2px 4px;
-  margin: -2px -4px;
-  font: inherit;
-  color: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
-  cursor: pointer;
-  border-radius: 4px;
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
 }
 .col-btn:hover {
-  background: rgba(128, 128, 128, 0.14);
+  background: rgb(128 128 128 / 14%);
 }
 .col-btn:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--color-brand);
   outline-offset: 1px;
 }
 .col-btn.active {
-  opacity: 1;
   font-weight: 600;
+  opacity: 1;
 }
 .col-size {
   justify-content: flex-end;
   text-align: right;
 }
-.selcount {
-  font-size: 12px;
-  white-space: nowrap;
-}
 
+/* Rotated by a class rather than swapped, so the direction change animates. */
 .dir {
   display: inline-block;
-  transition: transform 0.18s ease;
   font-size: 13px;
   line-height: 1;
+  transition: transform 0.18s ease;
 }
 .dir.desc {
   transform: rotate(180deg);
-}
-.center {
-  display: grid;
-  place-items: center;
-  padding: 64px 0;
-}
-.dropzone {
-  position: absolute;
-  inset: 0;
-  z-index: 400;
-  display: grid;
-  place-items: center;
-  border: 2px dashed #3b82f6;
-  border-radius: 12px;
-  background: rgba(59, 130, 246, 0.08);
-  font-size: 15px;
-  font-weight: 500;
-  pointer-events: none;
 }
 </style>

@@ -14,7 +14,13 @@ const theme = computed(() => (mode.value === 'dark' ? darkTheme : null))
 
 useHead({
   titleTemplate: (t) => (t ? `${t} · hozza cloud` : 'hozza cloud'),
-  htmlAttrs: { lang: 'en' },
+  htmlAttrs: {
+    lang: 'en',
+    // Tailwind's dark variant reads this class. Driving it from the same cookie
+    // naive-ui uses keeps the two from disagreeing — and setting it during SSR
+    // means no flash of the wrong theme before hydration.
+    class: computed(() => (mode.value === 'dark' ? 'dark' : '')),
+  },
 })
 </script>
 
@@ -39,24 +45,3 @@ useHead({
     </NLoadingBarProvider>
   </NConfigProvider>
 </template>
-
-<style>
-:root {
-  color-scheme: light dark;
-}
-html,
-body,
-#__nuxt {
-  height: 100%;
-  margin: 0;
-}
-body {
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-}
-</style>

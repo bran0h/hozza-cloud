@@ -19,10 +19,10 @@ function toggle() {
         :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
         @click="toggle"
       >
-        <span class="icon" :class="{ 'is-dark': isDark }">
+        <span class="group relative block size-[17px]" :data-dark="isDark">
           <!-- sun -->
           <svg
-            class="sun"
+            class="absolute inset-0 rotate-0 scale-100 opacity-100 transition-[opacity,transform] duration-200 ease-out group-data-[dark=true]:rotate-[70deg] group-data-[dark=true]:scale-50 group-data-[dark=true]:opacity-0 motion-reduce:transform-none"
             viewBox="0 0 24 24"
             width="17"
             height="17"
@@ -37,7 +37,7 @@ function toggle() {
           </svg>
           <!-- moon -->
           <svg
-            class="moon"
+            class="absolute inset-0 -rotate-[70deg] scale-50 opacity-0 transition-[opacity,transform] duration-200 ease-out group-data-[dark=true]:rotate-0 group-data-[dark=true]:scale-100 group-data-[dark=true]:opacity-100 motion-reduce:transform-none"
             viewBox="0 0 24 24"
             width="17"
             height="17"
@@ -55,47 +55,3 @@ function toggle() {
     {{ isDark ? 'Light mode' : 'Dark mode' }}
   </NTooltip>
 </template>
-
-<style scoped>
-/*
-  Both glyphs are stacked and cross-faded. Swapping the SVG outright would pop;
-  rotating the outgoing icon out and the incoming one in reads as one control
-  changing state.
-*/
-.icon {
-  position: relative;
-  display: block;
-  width: 17px;
-  height: 17px;
-}
-.icon svg {
-  position: absolute;
-  inset: 0;
-  transition:
-    opacity 220ms ease,
-    transform 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
-}
-.sun {
-  opacity: 1;
-  transform: rotate(0deg) scale(1);
-}
-.moon {
-  opacity: 0;
-  transform: rotate(-70deg) scale(0.5);
-}
-.is-dark .sun {
-  opacity: 0;
-  transform: rotate(70deg) scale(0.5);
-}
-.is-dark .moon {
-  opacity: 1;
-  transform: rotate(0deg) scale(1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .icon svg {
-    transition: opacity 120ms linear;
-    transform: none !important;
-  }
-}
-</style>

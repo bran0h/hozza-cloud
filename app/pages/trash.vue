@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NEmpty, NSpace, NText, useDialog, useMessage } from 'naive-ui'
+import type { DropdownOption } from 'naive-ui'
+import {
+  NButton,
+  NCheckbox,
+  NDropdown,
+  NEmpty,
+  NSpace,
+  NText,
+  useDialog,
+  useMessage,
+} from 'naive-ui'
 import { formatBytes, formatDateTime } from '~/utils/format'
 
 useHead({ title: 'Trash' })
@@ -49,6 +59,57 @@ function clearSelection() {
 /** Days left before the nightly purge takes it, floored at zero. */
 function daysLeft(expiresAt: string): number {
   return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86_400_000))
+}
+
+/*
+ * The drive suppresses the native context menu and shows its own. Without the
+ * same here, right-clicking in the trash produced the *browser's* menu — Share,
+ * Save As, Inspect — which is both inconsistent and nonsense for something that
+ * has been deleted.
+ *
+ * Only the two actions that make sense here are offered; nothing that acts on a
+ * live file belongs in the trash.
+ */
+const menu = reactive({ show: false, x: 0, y: 0 })
+
+function openMenu(e: MouseEvent, item?: { kind: 'folder' | 'file'; id: string }) {
+  // Right-clicking an unselected row acts on that row; right-clicking one that
+  // is already part of a selection keeps the selection.
+  if (item) {
+    const set = item.kind === 'folder' ? selectedFolders : selectedFiles
+    if (!set.value.has(item.id)) {
+      clearSelection()
+      toggle(item.kind, item.id)
+    }
+  }
+
+  menu.show = false
+  menu.x = e.clientX
+  menu.y = e.clientY
+  nextTick(() => {
+    menu.show = true
+  })
+}
+
+const menuOptions = computed<DropdownOption[]>(() => {
+  if (!selectedCount.value) {
+    return isEmpty.value
+      ? [{ label: 'The trash is empty', key: 'noop', disabled: true }]
+      : [{ label: 'Empty trash', key: 'empty' }]
+  }
+  const n = selectedCount.value
+  return [
+    { label: n === 1 ? 'Restore' : `Restore ${n} items`, key: 'restore' },
+    { type: 'divider', key: 'd0' },
+    { label: n === 1 ? 'Delete permanently' : `Delete ${n} permanently`, key: 'purge' },
+  ]
+})
+
+function onMenuSelect(key: string) {
+  menu.show = false
+  if (key === 'restore') restore()
+  else if (key === 'purge') confirmPurge(false)
+  else if (key === 'empty') confirmPurge(true)
 }
 
 async function restore() {
@@ -103,7 +164,7 @@ function confirmPurge(all = false) {
 </script>
 
 <template>
-  <div class="min-h-[calc(100vh-104px)]">
+  <div class="min-h-[calc(100vh-104px)]" @contextmenu.prevent="openMenu($event)">
     <div class="mb-5 flex flex-wrap items-center justify-between gap-4">
       <div>
         <NText class="text-base font-semibold">Trash</NText>
@@ -165,6 +226,7 @@ function confirmPurge(all = false) {
         v-for="f in data?.files ?? []"
         :key="f.id"
         class="hover:bg-line/40 flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5"
+        @contextmenu.prevent.stop="openMenu($event, { kind: 'file', id: f.id })"
       >
         <NCheckbox :checked="selectedFiles.has(f.id)" @update:checked="toggle('file', f.id)" />
         <img
@@ -185,5 +247,16 @@ function confirmPurge(all = false) {
         </NText>
       </label>
     </div>
+
+    <NDropdown
+      trigger="manual"
+      placement="bottom-start"
+      :show="menu.show"
+      :x="menu.x"
+      :y="menu.y"
+      :options="menuOptions"
+      @select="onMenuSelect"
+      @clickoutside="menu.show = false"
+    />
   </div>
 </template>

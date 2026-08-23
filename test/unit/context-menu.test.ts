@@ -50,6 +50,44 @@ const handled = new Set([
 // `sort` itself, which is a submenu parent rather than an action.
 const INERT = new Set(['noop', 'sort'])
 
+describe('trash menu', () => {
+  const trash = readFileSync(resolve(__dirname, '../../app/pages/trash.vue'), 'utf8')
+  const tpl = trash.slice(trash.indexOf('<template>'))
+  const script = trash.slice(0, trash.indexOf('<template>'))
+
+  it('suppresses the browser menu, as the drive does', () => {
+    // Without this the native menu appeared — Share, Save As, Inspect — which
+    // is nonsense for something that has been deleted.
+    expect(tpl).toMatch(/@contextmenu\.prevent/)
+  })
+
+  it('offers only actions that make sense for deleted items', () => {
+    const options = script.slice(
+      script.indexOf('const menuOptions'),
+      script.indexOf('function onMenuSelect'),
+    )
+    const keys = [...options.matchAll(/key: '([\w-]+)'/g)].map((m) => m[1])
+    expect(keys.sort()).toEqual(['d0', 'empty', 'noop', 'purge', 'restore'])
+  })
+
+  it('offers nothing that acts on a live file', () => {
+    const options = script.slice(
+      script.indexOf('const menuOptions'),
+      script.indexOf('function onMenuSelect'),
+    )
+    for (const forbidden of ['share', 'rename', 'download', 'upload', 'new-folder', 'details']) {
+      expect(options, `trash must not offer "${forbidden}"`).not.toContain(`key: '${forbidden}'`)
+    }
+  })
+
+  it('handles every key it offers', () => {
+    const handler = script.slice(script.indexOf('function onMenuSelect'))
+    for (const key of ['restore', 'purge', 'empty']) {
+      expect(handler).toContain(`'${key}'`)
+    }
+  })
+})
+
 describe('list table layout', () => {
   const style = src.slice(src.indexOf('<style'))
 

@@ -23,9 +23,20 @@ http://localhost:3000/reset-password
 `{{ .ConfirmationURL }}` is rejected if its destination is not on that list, and
 the reset link silently fails rather than erroring visibly.
 
-**Check the sender.** Supabase's built-in SMTP is rate limited to a handful of
-emails per hour and sends from a shared domain that lands in spam. Configure
-your own SMTP under Project Settings → Auth before relying on any of this.
+**Point Supabase at your own SMTP.** Its built-in sender is rate limited to a
+handful of emails per hour and comes from a shared domain that lands in spam.
+Project Settings → Auth → SMTP, with the same Namecheap mailbox the app uses:
+
+```
+Host      mail.privateemail.com
+Port      465        (or 587 — Supabase asks for the port, pick one and match it)
+Username  the full mailbox address
+Password  that mailbox's password
+Sender    the same address; hosted SMTP refuses a From it did not authenticate
+```
+
+The app's own share notifications use `NUXT_SMTP_*` and are configured
+separately — Supabase only ever sends auth email.
 
 ## Variables
 

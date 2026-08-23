@@ -149,13 +149,22 @@ async function inviteEmails() {
   if (!emails.value.length) return
   busy.value = true
   try {
-    await $fetch(`/api/folders/${props.folderId}/shares`, {
-      method: 'POST',
-      body: { audience: 'email', emails: emails.value, permission: emailPermission.value },
-    })
+    const res = await $fetch<{ emailed: number; notEmailed: string[] }>(
+      `/api/folders/${props.folderId}/shares`,
+      {
+        method: 'POST',
+        body: { audience: 'email', emails: emails.value, permission: emailPermission.value },
+      },
+    )
+    const count = emails.value.length
     emails.value = []
     await load()
-    message.success('Invited')
+
+    // Access is granted either way; only the notification is uncertain, and the
+    // owner needs to know whether to pass the link on themselves.
+    if (res.emailed === count) message.success('Invited — they have been emailed')
+    else if (res.emailed > 0) message.warning(`Invited. ${res.emailed} of ${count} were emailed.`)
+    else message.warning('Invited, but no email could be sent — send them the link yourself')
   } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not invite')
   } finally {

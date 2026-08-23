@@ -29,6 +29,19 @@ export default defineNuxtConfig({
     shareCookieSecret: '',
     // Lets an external scheduler call /api/admin/maintenance without a session.
     cronSecret: '',
+
+    /*
+     * Supabase only sends auth email. A "someone shared a folder with you"
+     * notice is ordinary transactional mail and needs its own sender; leave
+     * these blank and sharing still works, it just does not notify.
+     */
+    smtp: {
+      host: '',
+      port: '465',
+      user: '',
+      pass: '',
+      from: '',
+    },
     public: {
       siteUrl: '',
     },

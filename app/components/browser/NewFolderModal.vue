@@ -97,10 +97,13 @@ async function create() {
 
     if (tab.value === 'invite' && emails.value.length) {
       try {
-        await $fetch(`/api/folders/${folder.id}/shares`, {
+        const res = await $fetch<{ emailed: number }>(`/api/folders/${folder.id}/shares`, {
           method: 'POST',
           body: { audience: 'email', emails: emails.value, permission: emailPermission.value },
         })
+        if (res.emailed === 0) {
+          problems.push('nobody could be emailed — send them the link yourself')
+        }
       } catch (e: any) {
         problems.push(e?.data?.message ?? 'the invitations could not be sent')
       }

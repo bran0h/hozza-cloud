@@ -442,6 +442,159 @@ check(
   )
 }
 
+// ── admin panel ─────────────────────────────────────────────────────────────
+{
+  r = await api('/api/me')
+  check('GET /api/me reports the role', r.body?.role === 'admin', `role=${r.body?.role}`)
+
+  r = await api('/api/admin/users')
+  const me = r.body?.users?.find((u) => u.id === r.body.users[0]?.id)
+  check(
+    'the admin user list loads',
+    r.status === 200 && Array.isArray(r.body?.users) && r.body.users.length > 0,
+    `HTTP ${r.status}, ${r.body?.users?.length} users`,
+  )
+  check(
+    'quota and usage come back as numbers',
+    typeof me?.quota_bytes === 'number',
+    typeof me?.quota_bytes,
+  )
+
+  const self = r.body.users.find((u) => u.email === EMAIL)
+
+  /*
+   * The lockout guards. Both of these end with an app nobody can administer,
+   * and both are one careless click away in a UI that just lists a dropdown.
+   */
+  r = await api(`/api/admin/users/${self.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role: 'user' }),
+  })
+  check('an admin cannot demote themselves', r.status === 400, `HTTP ${r.status}`)
+
+  const others = r.body?.users ?? []
+  void others
+
+  // Quota changes are allowed, and audited.
+  const before = self.quota_bytes
+  r = await api(`/api/admin/users/${self.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ quotaBytes: before + 1024 }),
+  })
+  check('quota can be changed', r.status === 200, `HTTP ${r.status} ${r.body?.message ?? ''}`)
+
+  r = await api('/api/admin/audit?action=user')
+  check(
+    'the quota change is in the audit log',
+    r.body?.events?.some((e) => e.action === 'user.quota'),
+    `${r.body?.events?.length ?? 0} events`,
+  )
+  check(
+    'audit rows name who did it',
+    r.body?.events?.[0]?.actor_email === EMAIL,
+    r.body?.events?.[0]?.actor_email,
+  )
+
+  // Put it back, so a re-run starts where it started.
+  await api(`/api/admin/users/${self.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ quotaBytes: before }),
+  })
+
+  // Settings: validated per key, not a free-form key/value store.
+  r = await api('/api/admin/settings')
+  check(
+    'settings list every known key with its default',
+    r.body?.settings?.length >= 5,
+    `${r.body?.settings?.length} keys`,
+  )
+
+  r = await api('/api/admin/settings', {
+    method: 'PATCH',
+    body: JSON.stringify({ key: 'trash_retention_days', value: 0 }),
+  })
+  check('a nonsense setting value is refused', r.status === 400, `HTTP ${r.status}`)
+
+  r = await api('/api/admin/settings', {
+    method: 'PATCH',
+    body: JSON.stringify({ key: 'not_a_setting', value: 1 }),
+  })
+  check('an unknown setting key is refused', r.status === 400, `HTTP ${r.status}`)
+
+  r = await api('/api/admin/settings', {
+    method: 'PATCH',
+    body: JSON.stringify({ key: 'trash_retention_days', value: 45 }),
+  })
+  check('a valid setting saves', r.status === 200, `HTTP ${r.status} ${r.body?.message ?? ''}`)
+
+  r = await api('/api/admin/settings')
+  check(
+    'and reads back as overridden',
+    r.body?.settings?.find((x) => x.key === 'trash_retention_days')?.value === 45,
+    'persisted',
+  )
+  await api('/api/admin/settings', {
+    method: 'PATCH',
+    body: JSON.stringify({ key: 'trash_retention_days', value: 30 }),
+  })
+
+  // Icon rules.
+  r = await api('/api/admin/icons', {
+    method: 'POST',
+    body: JSON.stringify({
+      matchType: 'extension',
+      matchValue: 'TEST-EXT',
+      iconKey: 'https://evil.test/x.svg',
+    }),
+  })
+  check('an off-origin icon is refused', r.status === 400, `HTTP ${r.status}`)
+
+  r = await api('/api/admin/icons', {
+    method: 'POST',
+    body: JSON.stringify({
+      matchType: 'extension',
+      matchValue: 'testext',
+      iconKey: '/icons/filetypes/generic.svg',
+      label: 'integration test',
+    }),
+  })
+  check('an icon rule can be created', r.status === 200 && !!r.body?.id, `HTTP ${r.status}`)
+  const ruleId = r.body?.id
+
+  r = await api('/api/icons')
+  check(
+    'the new rule shows up in the icon map',
+    r.body?.rules?.extension?.testext === '/icons/filetypes/generic.svg',
+    'mapped',
+  )
+
+  r = await fetch(`${BASE}/api/icons`)
+  check(
+    'the icon map is readable without a session, for share pages',
+    r.status === 200,
+    `HTTP ${r.status}`,
+  )
+
+  r = await api(`/api/admin/icons/${ruleId}`, { method: 'DELETE' })
+  check('an icon rule can be deleted', r.status === 200, `HTTP ${r.status}`)
+
+  // Every admin route must be closed to everyone else. Anonymous is the
+  // cheapest proxy for "not an admin" and covers the routing mistakes.
+  for (const path of [
+    '/api/admin/users',
+    '/api/admin/settings',
+    '/api/admin/audit',
+    '/api/admin/icons',
+  ]) {
+    const anonRes = await fetch(BASE + path, { redirect: 'manual' })
+    check(
+      `${path} is closed without a session`,
+      anonRes.status === 401 || anonRes.status === 403 || anonRes.status === 302,
+      `HTTP ${anonRes.status}`,
+    )
+  }
+}
+
 // ── favicons ────────────────────────────────────────────────────────────────
 // Every path here is written by hand in two places (nuxt.config head and the
 // manifest), and a wrong one fails silently as a missing icon nobody reports.
@@ -888,6 +1041,113 @@ if (a.body?.uploadUrl) {
     `HTTP ${done.status}`,
   )
 }
+/*
+ * Visitor ownership.
+ *
+ * An upload link lets a stranger add files, so it has to let them undo that —
+ * and must not let them touch anything else. Identity is a cookie, so these
+ * calls need a jar; the plain `anon` helper is cookieless on purpose.
+ */
+{
+  const jar = (name) => {
+    let cookies = ''
+    return async (path, opts = {}) => {
+      const res = await fetch(BASE + path, {
+        redirect: 'manual',
+        ...opts,
+        headers: {
+          'content-type': 'application/json',
+          ...(cookies ? { cookie: cookies } : {}),
+          ...(opts.headers || {}),
+        },
+      })
+      const set = res.headers.getSetCookie?.() ?? []
+      for (const c of set) {
+        const pair = c.split(';')[0]
+        const key = pair.split('=')[0]
+        const kept = cookies
+          .split('; ')
+          .filter((x) => x && x.split('=')[0] !== key)
+          .concat(pair)
+        cookies = kept.join('; ')
+      }
+      let body = null
+      if ((res.headers.get('content-type') || '').includes('json'))
+        body = await res.json().catch(() => null)
+      return { status: res.status, body, name }
+    }
+  }
+
+  const alice = jar('alice')
+  const bob = jar('bob')
+
+  let v = await alice(`/api/share/${uploadToken}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({
+      folderId: shareChild.id,
+      name: 'alice.png',
+      sizeBytes: png.length,
+      mimeType: 'image/png',
+    }),
+  })
+  const aliceFile = v.body?.fileId
+  check('a visitor can upload through the link', v.status === 200, `HTTP ${v.status}`)
+  await markReady(aliceFile, png.length)
+
+  v = await alice(`/api/share/${uploadToken}/folders/${shareChild.id}`)
+  const seen = v.body?.files?.find((f) => f.id === aliceFile)
+  check('the uploader sees their own file as theirs', seen?.mine === true, `mine=${seen?.mine}`)
+  check('and the visitor hash never reaches the client', seen?.visitor_hash === undefined, 'hidden')
+
+  v = await bob(`/api/share/${uploadToken}/folders/${shareChild.id}`)
+  const bobSees = v.body?.files?.find((f) => f.id === aliceFile)
+  check(
+    'another visitor does not see it as theirs',
+    bobSees?.mine === false,
+    `mine=${bobSees?.mine}`,
+  )
+
+  v = await bob(`/api/share/${uploadToken}/files/${aliceFile}`, { method: 'DELETE' })
+  check('another visitor cannot delete it', v.status === 403, `HTTP ${v.status}`)
+
+  v = await alice(`/api/share/${uploadToken}/folders`, {
+    method: 'POST',
+    body: JSON.stringify({ parentId: shareChild.id, name: 'Alice uploads' }),
+  })
+  const aliceFolder = v.body?.id
+  check('a visitor can create a folder', v.status === 200 && !!aliceFolder, `HTTP ${v.status}`)
+
+  v = await bob(`/api/share/${uploadToken}/folders/${aliceFolder}`, { method: 'DELETE' })
+  check('another visitor cannot delete that folder', v.status === 403, `HTTP ${v.status}`)
+
+  v = await alice(`/api/share/${uploadToken}/folders/${shareChild.id}`, { method: 'DELETE' })
+  check(
+    'nobody can delete the shared folder itself',
+    v.status === 403,
+    `HTTP ${v.status} — 200 would let a visitor delete what was shared with them`,
+  )
+
+  v = await alice(`/api/share/${uploadToken}/files/${aliceFile}`, { method: 'DELETE' })
+  check('the uploader can delete their own file', v.status === 200, `HTTP ${v.status}`)
+
+  v = await alice(`/api/share/${uploadToken}/folders/${shareChild.id}`)
+  check('and it leaves the listing', !v.body?.files?.some((f) => f.id === aliceFile), 'gone')
+
+  v = await alice(`/api/share/${uploadToken}/folders/${aliceFolder}`, { method: 'DELETE' })
+  check('the creator can delete their own empty folder', v.status === 200, `HTTP ${v.status}`)
+
+  // A read-only link grants none of this.
+  v = await alice(`/api/share/${readToken}/folders`, {
+    method: 'POST',
+    body: JSON.stringify({ parentId: shareFolder.id, name: 'nope' }),
+  })
+  check(
+    'a read-only link cannot create folders',
+    v.status === 404 || v.status === 403,
+    `HTTP ${v.status}`,
+  )
+}
+
 // An upload link still must not write outside its own subtree.
 a = await anon(`/api/share/${uploadToken}/uploads`, {
   method: 'POST',

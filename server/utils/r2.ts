@@ -114,3 +114,34 @@ export async function headObject(key: string) {
 export async function deleteObject(key: string) {
   await r2().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }))
 }
+
+/**
+ * Uploads a small object directly from the server.
+ *
+ * File uploads are presigned so the bytes never touch us, but an admin-uploaded
+ * icon has to be sanitised before it is stored — which means we must be the one
+ * holding it. Only ever used for content we generated or cleaned ourselves.
+ */
+export async function putObject(key: string, body: string | Uint8Array, contentType: string) {
+  await r2().send(
+    new PutObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+      CacheControl: 'public, max-age=31536000, immutable',
+    }),
+  )
+}
+
+/** Reads a small object back as text. Returns null when it is not there. */
+export async function getObjectText(key: string): Promise<string | null> {
+  try {
+    const out = await r2().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
+    return (await out.Body?.transformToString()) ?? null
+  } catch (err: any) {
+    const status = err?.$metadata?.httpStatusCode
+    if (status === 404 || err?.name === 'NoSuchKey') return null
+    throw err
+  }
+}

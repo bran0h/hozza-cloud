@@ -62,6 +62,13 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
       size_bytes: body.sizeBytes,
       status: 'pending',
       preview_status: isThumbnailable(mimeType) ? 'pending' : 'none',
+      /*
+       * `owner_id` is the link's creator, so it cannot answer "did this visitor
+       * add it?". Recording who did lets them remove their own mistake without
+       * handing them everyone else's files.
+       */
+      visitor_hash: visitorHash(event, true),
+      share_id: share.id,
     })
     .select('id')
     .single()

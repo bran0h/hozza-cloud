@@ -442,6 +442,43 @@ check(
   )
 }
 
+// ── favicons ────────────────────────────────────────────────────────────────
+// Every path here is written by hand in two places (nuxt.config head and the
+// manifest), and a wrong one fails silently as a missing icon nobody reports.
+{
+  const page = await fetch(`${BASE}/login`, { headers: { Accept: 'text/html' } })
+  const head = await page.text()
+
+  const hrefs = [...head.matchAll(/<link[^>]+rel="(?:[^"]*icon[^"]*|manifest)"[^>]*>/g)]
+    .map((m) => /href="([^"]+)"/.exec(m[0])?.[1])
+    .filter(Boolean)
+
+  check('the page links icons and a manifest', hrefs.length >= 5, `${hrefs.length} link tags`)
+  check(
+    'a theme-color is declared for both schemes',
+    (head.match(/name="theme-color"/g) ?? []).length === 2,
+    'light and dark',
+  )
+
+  const manifest = await fetch(`${BASE}/favicon/site.webmanifest`)
+  const icons = manifest.ok ? ((await manifest.json()).icons ?? []) : []
+  check(
+    'the manifest parses',
+    manifest.status === 200 && icons.length > 0,
+    `HTTP ${manifest.status}`,
+  )
+
+  // The generator emits root-relative paths for wherever *it* thinks the files
+  // live; ours sit under /favicon, so these were wrong as shipped.
+  const assets = [...hrefs, ...icons.map((i) => i.src)]
+  const broken = []
+  for (const href of assets) {
+    const res = await fetch(BASE + href)
+    if (!res.ok) broken.push(`${href} → HTTP ${res.status}`)
+  }
+  check(`all ${assets.length} icon assets resolve`, broken.length === 0, broken.join(', ') || 'ok')
+}
+
 // ── error pages ─────────────────────────────────────────────────────────────
 // Nitro answers with JSON unless the caller asks for HTML, so the Accept header
 // is what decides whether the custom page is exercised at all.

@@ -42,58 +42,72 @@ const LABEL: Record<string, string> = {
 
 <template>
   <Transition name="slide">
-    <NCard
+    <!--
+      The positioning lives on a plain wrapper, not on the card.
+
+      naive-ui injects `.n-card { position: relative; width: 100% }` at runtime
+      as unlayered CSS, and unlayered rules beat every `@layer utilities` rule
+      no matter how specific — so `fixed right-5 bottom-5 w-[330px]` on the card
+      itself did nothing at all, and the queue sat in normal flow at full width.
+      It only looked right before the Tailwind conversion because scoped CSS is
+      unlayered too.
+    -->
+    <div
       v-if="visible"
       class="fixed right-5 bottom-5 z-500 max-h-[50vh] w-[330px] overflow-auto max-[620px]:inset-x-2.5 max-[620px]:max-h-[42vh] max-[620px]:w-auto"
-      size="small"
-      :bordered="true"
     >
-      <template #header>
-        <span style="font-size: 13px">
-          {{
-            remaining > 0 ? `Uploading ${remaining} file${remaining === 1 ? '' : 's'}` : 'Uploads'
-          }}
-        </span>
-      </template>
-      <template #header-extra>
-        <NButton text size="tiny" @click="clearFinished"> Clear </NButton>
-      </template>
+      <NCard size="small" :bordered="true">
+        <template #header>
+          <span style="font-size: 13px">
+            {{
+              remaining > 0 ? `Uploading ${remaining} file${remaining === 1 ? '' : 's'}` : 'Uploads'
+            }}
+          </span>
+        </template>
+        <template #header-extra>
+          <NButton text size="tiny" @click="clearFinished"> Clear </NButton>
+        </template>
 
-      <ul class="m-0 flex list-none flex-col gap-3 p-0">
-        <li v-for="item in shown" :key="item.id" class="flex flex-col gap-1">
-          <div class="flex items-center justify-between gap-2">
-            <span
-              class="overflow-hidden text-xs whitespace-nowrap text-ellipsis"
-              :title="item.file.name"
-              >{{ item.file.name }}</span
+        <ul class="m-0 flex list-none flex-col gap-3 p-0">
+          <li v-for="item in shown" :key="item.id" class="flex flex-col gap-1">
+            <div class="flex items-center justify-between gap-2">
+              <span
+                class="overflow-hidden text-xs whitespace-nowrap text-ellipsis"
+                :title="item.file.name"
+                >{{ item.file.name }}</span
+              >
+              <NButton
+                v-if="['queued', 'thumbnailing', 'uploading'].includes(item.state)"
+                text
+                size="tiny"
+                @click="cancel(item.id)"
+              >
+                Cancel
+              </NButton>
+            </div>
+            <NProgress
+              :percentage="item.progress"
+              :status="
+                item.state === 'error' ? 'error' : item.state === 'done' ? 'success' : 'default'
+              "
+              :height="4"
+              :show-indicator="false"
+            />
+            <NText
+              :type="item.state === 'error' ? 'error' : 'default'"
+              depth="3"
+              class="text-[11px]"
             >
-            <NButton
-              v-if="['queued', 'thumbnailing', 'uploading'].includes(item.state)"
-              text
-              size="tiny"
-              @click="cancel(item.id)"
-            >
-              Cancel
-            </NButton>
-          </div>
-          <NProgress
-            :percentage="item.progress"
-            :status="
-              item.state === 'error' ? 'error' : item.state === 'done' ? 'success' : 'default'
-            "
-            :height="4"
-            :show-indicator="false"
-          />
-          <NText :type="item.state === 'error' ? 'error' : 'default'" depth="3" class="text-[11px]">
-            {{ item.error || LABEL[item.state] }}
-          </NText>
-        </li>
-      </ul>
+              {{ item.error || LABEL[item.state] }}
+            </NText>
+          </li>
+        </ul>
 
-      <NText v-if="hidden > 0" depth="3" class="mt-2.5 block text-xs">
-        {{ hidden }} more{{ failed ? ` · ${failed} failed` : '' }}
-      </NText>
-    </NCard>
+        <NText v-if="hidden > 0" depth="3" class="mt-2.5 block text-xs">
+          {{ hidden }} more{{ failed ? ` · ${failed} failed` : '' }}
+        </NText>
+      </NCard>
+    </div>
   </Transition>
 </template>
 

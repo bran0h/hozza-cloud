@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "comment": "Nitro's scheduled tasks need a long-lived process, which Vercel does not have. The platform's own cron calls the same routines over HTTP instead.",
+      "path": "/api/admin/maintenance",
+      "schedule": "0 3 * * *"
+    }
+  ],
+  "functions": {
+    "server/api/admin/maintenance.ts": {
+      "comment": "Purging walks R2 object by object; the default 10s is not enough headroom even for a small batch.",
+      "maxDuration": 60
+    }
+  }
+}

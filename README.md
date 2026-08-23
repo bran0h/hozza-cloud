@@ -265,8 +265,25 @@ fix that, both in `server/utils/maintenance.ts`:
 - **sweep uploads** — clears rows reserved by an upload that never happened,
   each checked against R2 first rather than assumed dead
 
-They run nightly at 03:00 via a Nitro scheduled task, which needs a long-lived
-server process. Where there isn't one, point an external scheduler at:
+How they get scheduled depends on the host.
+
+**On a long-lived server** a Nitro scheduled task runs them nightly at 03:00.
+Nitro derives a task's name from its **file path**, not from `meta.name`:
+`server/tasks/storage/maintenance.ts` registers as `storage:maintenance`. Get
+that wrong and the build warns `Scheduled task … is not defined` and 03:00
+passes in silence.
+
+**On Vercel** it does not run at all — there is no process to hold a timer.
+`vercel.json` uses the platform's own cron instead, which sends a **GET** with
+`Authorization: Bearer $CRON_SECRET`. The endpoint answers GET as well as POST
+and accepts Vercel's `CRON_SECRET` alongside `NUXT_CRON_SECRET`, so set either.
+
+Batches are deliberately small (100 files) and R2 deletes run 8 at a time: a
+serverless invocation has one shared timeout, and a batch that cannot finish
+inside it repeats from the start forever. `hasMore` in the response says the
+batch filled up — run it again, or wait for the next tick.
+
+Any scheduler can call it directly:
 
 ```bash
 curl -X POST https://your-host/api/admin/maintenance \

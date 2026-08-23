@@ -139,6 +139,43 @@ export default defineEventHandler(async (event) => {
     ? await db.from('profiles').select('id, email, full_name, avatar_url').in('id', ownerIds)
     : { data: [] as any[] }
 
+  /*
+   * Which subfolders are already shared, and how.
+   *
+   * Owner-only: a recipient learning that a folder is shared with others is the
+   * same leak the details endpoint withholds. One query for the whole listing
+   * rather than one per row.
+   */
+  const shareInfo = new Map<string, { links: number; people: number }>()
+  if (permission === 'owner' && (folders ?? []).length) {
+    const { data: shares } = await db
+      .from('folder_shares')
+      .select('folder_id, audience')
+      .in(
+        'folder_id',
+        (folders ?? []).map((f: any) => f.id),
+      )
+      .is('revoked_at', null)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+
+    for (const row of shares ?? []) {
+      const entry = shareInfo.get(row.folder_id) ?? { links: 0, people: 0 }
+      if (row.audience === 'public') entry.links++
+      else entry.people++
+      shareInfo.set(row.folder_id, entry)
+    }
+  }
+
+  let ownShares = 0
+  if (permission === 'owner') {
+    const { count } = await db
+      .from('folder_shares')
+      .select('id', { count: 'exact', head: true })
+      .eq('folder_id', folderId)
+      .is('revoked_at', null)
+    ownShares = count ?? 0
+  }
+
   const ownerById = new Map((owners ?? []).map((o: any) => [o.id, o]))
   const withOwner = (row: any) => ({
     ...row,
@@ -165,6 +202,9 @@ export default defineEventHandler(async (event) => {
       parentId: folder.parent_id,
       sizeBytes: Number(total?.size_bytes ?? 0),
       fileCount: Number(total?.file_count ?? 0),
+      // Owner-only, like the per-child counts: a recipient must not learn that
+      // other people have access.
+      shareCount: permission === 'owner' ? ownShares : null,
     },
     breadcrumbs,
     folders: (folders ?? []).map((f: any) =>
@@ -172,6 +212,8 @@ export default defineEventHandler(async (event) => {
         ...f,
         size_bytes: sizeByFolder.get(f.id)?.size ?? 0,
         file_count: sizeByFolder.get(f.id)?.files ?? 0,
+        share_links: shareInfo.get(f.id)?.links ?? 0,
+        share_people: shareInfo.get(f.id)?.people ?? 0,
       }),
     ),
     files: (files ?? []).map(withOwner),

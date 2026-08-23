@@ -3,9 +3,28 @@ import { NEllipsis, NText } from 'naive-ui'
 import { formatBytes } from '~/utils/format'
 
 const props = defineProps<{
-  folder: { id: string; name: string; size_bytes?: number; file_count?: number }
+  folder: {
+    id: string
+    name: string
+    size_bytes?: number
+    file_count?: number
+    share_links?: number
+    share_people?: number
+  }
   selected?: boolean
 }>()
+
+const links = computed(() => props.folder.share_links ?? 0)
+const people = computed(() => props.folder.share_people ?? 0)
+const isShared = computed(() => links.value + people.value > 0)
+
+/** Says how it is shared, not merely that it is — the two differ in risk. */
+const shareLabel = computed(() => {
+  const parts: string[] = []
+  if (links.value) parts.push(`${links.value} link${links.value === 1 ? '' : 's'}`)
+  if (people.value) parts.push(`${people.value} ${people.value === 1 ? 'person' : 'people'}`)
+  return `Shared with ${parts.join(' and ')}`
+})
 
 // Recursive over the whole subtree, so it answers "how much is in here?" rather
 // than "how much sits directly in this one folder?".
@@ -50,6 +69,40 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
         <circle cx="8" cy="13" r="1.5" />
       </svg>
     </button>
+    <!--
+      A public link is the one worth spotting across a grid, so it gets the
+      stronger colour; an invite is quieter.
+    -->
+    <span
+      v-if="isShared"
+      class="absolute top-1.5 left-1.5 z-1 grid size-6 place-items-center rounded-md shadow-sm"
+      :class="links ? 'bg-brand text-white' : 'bg-surface text-current'"
+      :title="shareLabel"
+      :aria-label="shareLabel"
+    >
+      <svg
+        v-if="links"
+        viewBox="0 0 16 16"
+        width="12"
+        height="12"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path
+          d="M6.6 9.4a2.5 2.5 0 0 0 3.5 0l2.4-2.4a2.5 2.5 0 0 0-3.5-3.5l-1 1 1 1 1-1a1.1 1.1 0 0 1 1.5 1.5L9.1 8.4a1.1 1.1 0 0 1-1.5 0z"
+        />
+        <path
+          d="M9.4 6.6a2.5 2.5 0 0 0-3.5 0L3.5 9a2.5 2.5 0 0 0 3.5 3.5l1-1-1-1-1 1A1.1 1.1 0 0 1 4.5 10l2.4-2.4a1.1 1.1 0 0 1 1.5 0z"
+        />
+      </svg>
+      <svg v-else viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+        <circle cx="6" cy="5" r="2.4" />
+        <path d="M1.6 13c0-2.3 2-3.6 4.4-3.6s4.4 1.3 4.4 3.6z" />
+        <circle cx="11.6" cy="5.6" r="1.9" opacity=".6" />
+        <path d="M10.2 9.6c2 .2 4.2 1.3 4.2 3.4h-3.2c0-1.3-.4-2.4-1-3.4z" opacity=".6" />
+      </svg>
+    </span>
+
     <div class="browser-thumb">
       <img
         src="/icons/filetypes/folder.svg"

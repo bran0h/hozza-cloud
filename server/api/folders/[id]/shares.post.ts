@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { folderSharedEmail } from '~~/server/emails/folderShared'
 
 const Body = z.discriminatedUnion('audience', [
   z.object({
@@ -100,10 +101,50 @@ export default defineEventHandler(async (event) => {
     created.push(data)
   }
 
+  /*
+   * Notification is best-effort and happens after the rows are written: a share
+   * that exists but was not announced is recoverable by sending the link
+   * manually, whereas failing the request would leave the owner thinking they
+   * had not shared it at all.
+   *
+   * `emailed` is reported back so the UI can say which it was.
+   */
+  const { data: folderRow } = await db
+    .from('folders')
+    .select('name')
+    .eq('id', folderId)
+    .maybeSingle()
+  const { data: sender } = await db
+    .from('profiles')
+    .select('full_name, email')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  const origin = useRuntimeConfig().public.siteUrl || getRequestURL(event).origin
+  const { subject, html } = folderSharedEmail({
+    folderName: folderRow?.name ?? 'a folder',
+    sharedByName: sender?.full_name ?? '',
+    sharedByEmail: sender?.email ?? user.email ?? '',
+    url: `${origin}/drive/${folderId}`,
+    canUpload: body.permission === 'upload',
+    expiresAt: body.expiresAt ?? null,
+  })
+
+  const notified: string[] = []
+  const notNotified: string[] = []
+  for (const row of created) {
+    const address = (row as any)?.email
+    if (!address) continue
+    const result = await sendMail({ to: address, subject, html, replyTo: sender?.email })
+    ;(result.sent ? notified : notNotified).push(address)
+  }
+
   await audit(event, 'share.create', 'folder', folderId, {
     audience: 'email',
     count: created.length,
     permission: body.permission,
+    notified: notified.length,
   })
-  return created
+
+  return { shares: created, emailed: notified.length, notEmailed: notNotified }
 })

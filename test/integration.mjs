@@ -569,10 +569,13 @@ check(
   !/flex-wrap:\s*nowrap/.test(actionsStyle),
   actionsStyle || '(no inline style)',
 )
+// The layout's padding was briefly a class with no styles behind it: the
+// Tailwind conversion stripped the rule but left the class name, so every page
+// rendered flush to the edge.
 check(
-  'page uses the responsive content padding hook',
-  /content-inner/.test(html),
-  'content-inner class present',
+  'the content container actually carries padding utilities',
+  /n-layout-scroll-container[^"]*\bp-6\b/.test(html),
+  (html.match(/class="n-layout-scroll-container[^"]*"/g) || ['absent'])[1] ?? 'absent',
 )
 
 // ── list view + sorting ────────────────────────────────────────────────────
@@ -893,8 +896,15 @@ r = await api(`/api/folders/${shareFolder.id}/shares`, {
 })
 check(
   'creates an email share',
-  r.status === 200 && r.body?.[0]?.email === 'friend@example.test',
-  JSON.stringify(r.body?.[0]),
+  r.status === 200 && r.body?.shares?.[0]?.email === 'friend@example.test',
+  JSON.stringify(r.body?.shares?.[0]),
+)
+// Notification is best-effort: with no mail provider configured the share is
+// still created and the caller is told nothing went out.
+check(
+  'and reports whether anyone was actually emailed',
+  typeof r.body?.emailed === 'number',
+  `emailed=${r.body?.emailed}`,
 )
 r = await api(`/api/folders/${shareFolder.id}/shares`)
 check(

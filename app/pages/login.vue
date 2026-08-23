@@ -75,7 +75,19 @@ async function signIn() {
   error.value = null
   const { error: e } = await supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: `${config.public.siteUrl || window.location.origin}/confirm` },
+    options: {
+      redirectTo: `${config.public.siteUrl || window.location.origin}/confirm`,
+      /*
+       * Signing out clears our session, not Google's. Without an explicit
+       * prompt Google sees its own session, silently reuses that account and
+       * returns immediately — so "Sign out" then "Sign in" lands you back in
+       * the account you just left, with no way to pick another.
+       *
+       * `select_account` always shows the chooser. It is not `consent`, which
+       * would also re-ask for permissions that were already granted.
+       */
+      queryParams: { prompt: 'select_account' },
+    },
   })
   if (e) {
     error.value = e.message

@@ -9,9 +9,23 @@ const mode = useThemeMode()
 // the header with no visible seam. #f5f5f5 is also naive-ui's light body colour.
 const headerBg = computed(() => (mode.value === 'dark' ? '#131418' : '#f5f5f5'))
 
+const signingOut = ref(false)
+
 async function signOut() {
-  await supabase.auth.signOut()
-  await navigateTo('/login')
+  signingOut.value = true
+  try {
+    // 'local' clears this browser only. The default revokes every session the
+    // account has anywhere, which is a surprising thing for a Sign out button
+    // in one tab to do to your phone.
+    await supabase.auth.signOut({ scope: 'local' })
+  } catch {
+    // A failed revoke must not strand someone on a page they think they left.
+  } finally {
+    // A full reload, not a client-side navigation: it drops every cached
+    // useState and useFetch payload belonging to the previous account.
+    if (import.meta.client) window.location.href = '/login'
+    else await navigateTo('/login')
+  }
 }
 </script>
 
@@ -27,7 +41,9 @@ async function signOut() {
           <NText depth="3" class="email">
             {{ user?.email }}
           </NText>
-          <NButton quaternary size="small" @click="signOut"> Sign out </NButton>
+          <NButton quaternary size="small" :loading="signingOut" @click="signOut">
+            Sign out
+          </NButton>
         </NSpace>
       </NSpace>
     </NLayoutHeader>

@@ -42,14 +42,15 @@ export default defineNuxtConfig({
   },
 
   supabase: {
-    redirect: true,
-    redirectOptions: {
-      login: '/login',
-      callback: '/confirm',
-      // public share links must stay reachable while logged out
-      exclude: ['/login', '/confirm', '/s/**'],
-      saveRedirectToCookie: true,
-    },
+    /*
+     * The module's own guard redirects the moment `useSupabaseSession()` reads
+     * null, which on a reload with an expired token means "still refreshing"
+     * rather than "signed out" — producing a visible bounce to /login and back.
+     *
+     * `app/middleware/auth.global.ts` does the same job but treats a session
+     * cookie as in-progress rather than absent.
+     */
+    redirect: false,
     types: '~~/types/database.types.ts',
     cookieOptions: { sameSite: 'lax', secure: !import.meta.dev },
   },

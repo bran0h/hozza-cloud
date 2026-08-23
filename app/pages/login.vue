@@ -8,7 +8,12 @@ const supabase = useSupabaseClient()
 const user = useSupabaseUser()
 const config = useRuntimeConfig()
 const mode = useThemeMode()
-const redirect = useSupabaseCookieRedirect()
+const route = useRoute()
+/** Where to land after signing in; the guard puts it on the query string. */
+const next = computed(() => {
+  const n = route.query.next
+  return typeof n === 'string' && n.startsWith('/') ? n : '/drive'
+})
 
 // the logo PNGs carry a flat background; paint the page to match so it blends
 const pageBg = computed(() => (mode.value === 'dark' ? '#131418' : '#f5f5f5'))
@@ -49,7 +54,7 @@ onMounted(async () => {
   try {
     const { data } = await supabase.auth.getSession()
     if (data.session) {
-      await navigateTo(redirect.pluck() || '/drive', { replace: true })
+      await navigateTo(next.value, { replace: true })
       return
     }
   } catch {
@@ -62,7 +67,7 @@ onMounted(async () => {
 
 // Also covers the session arriving later, e.g. a refresh completing after mount.
 watchEffect(() => {
-  if (user.value) navigateTo(redirect.pluck() || '/drive', { replace: true })
+  if (user.value) navigateTo(next.value, { replace: true })
 })
 
 async function signIn() {

@@ -5,11 +5,15 @@ definePageMeta({ layout: false })
 useHead({ title: 'Signing in' })
 
 const user = useSupabaseUser()
-const redirect = useSupabaseCookieRedirect()
+const route = useRoute()
+const next = computed(() => {
+  const n = route.query.next
+  return typeof n === 'string' && n.startsWith('/') ? n : '/drive'
+})
 
 // The OAuth code lands here; the module exchanges it and populates the user.
 watchEffect(() => {
-  if (user.value) navigateTo(redirect.pluck() || '/drive', { replace: true })
+  if (user.value) navigateTo(next.value, { replace: true })
 })
 </script>
 

@@ -1109,6 +1109,28 @@ positioning, `NCard` width, text colour, and — for the components verified to
 declare `display` themselves (`NButton`, `NSpace`, `NCard`, `NInputGroup`,
 `NButtonGroup`) — display and justify utilities too.
 
+### 8.4b-2 Reading a link is anonymous; writing to one is not
+
+`files.owner_id` is NOT NULL and an anonymous visitor has no profile, so an
+upload through a link had to be credited to whoever _created_ it. The folder's
+owner then opened File details on a file a friend had just added and was told
+they owned it.
+
+Every write path through `/api/share/**` — `uploads`, `folders`, `complete`,
+`preview-url` — now calls `requireUser()`. Reads stay open, which is the point of
+a public link.
+
+- **The uploader owns what they upload**, wherever it lands. The folder belongs
+  to someone else; that is a different thing. This is how Drive behaves too.
+- **Quota follows ownership**, because the `used_bytes` trigger keys on
+  `owner_id` — any other choice here would disagree with the database.
+- **The page says so before it fails.** The Upload button reads "Sign in to
+  upload" and carries `next` back to the folder being viewed, rather than
+  letting a drop fail with a 401 per file.
+- `visitor_hash` stays as the fallback for rows created before this: they are
+  owned by the link's creator, so ownership alone would lock the person who
+  actually added them out of removing them.
+
 ### 8.4c What a visitor may remove
 
 An upload link lets a stranger add files, so it has to let them undo that —

@@ -11,6 +11,7 @@ import {
   NResult,
   NSpace,
   NText,
+  NTooltip,
   useDialog,
   useMessage,
 } from 'naive-ui'
@@ -26,7 +27,7 @@ const dialog = useDialog()
 const supabase = useSupabaseClient()
 const user = useSupabaseUser()
 const { load: loadIcons } = useIcons()
-const { sortKey, sortDir } = useDrivePrefs()
+const { sortKey, sortDir, view } = useDrivePrefs()
 const mode = useThemeMode()
 
 const token = computed(() => route.params.token as string)
@@ -170,6 +171,7 @@ const menuOptions = computed<DropdownOption[]>(() => {
     if (!canUpload.value) {
       return [{ label: 'Nothing to do here', key: 'noop', disabled: true }]
     }
+    if (needsSignIn.value) return [{ label: 'Sign in to upload…', key: 'upload' }]
     return [
       { label: 'Upload files…', key: 'upload' },
       { label: 'New folder…', key: 'new-folder' },
@@ -268,6 +270,7 @@ async function createFolder() {
  * A share page carries no app chrome, so someone who followed a link while
  * signed in had no way to sign out or reach their own drive from here.
  */
+const menuOpen = ref(false)
 const signingOut = ref(false)
 
 async function signOut() {
@@ -281,11 +284,40 @@ async function signOut() {
   }
 }
 
+/*
+ * Empty for an anonymous visitor: they have no account actions, and the drawer
+ * still carries the theme toggle on its own.
+ */
+const menuItems = computed(() =>
+  user.value
+    ? [
+        { label: 'My drive', run: () => navigateTo('/drive') },
+        { label: 'Sign out', run: () => signOut(), loading: signingOut.value },
+      ]
+    : [],
+)
+
+/*
+ * Uploading through a link needs an account.
+ *
+ * Not for the sake of a gate: an anonymous upload has no profile to own it, so
+ * it was attributed to whoever created the link and the file came back reading
+ * "Owner: you" to the wrong person. Signing in makes the attribution true.
+ */
+const needsSignIn = computed(() => canUpload.value && !user.value)
+
+function goSignIn() {
+  // Back to this exact folder afterwards, not to a generic drive they may not
+  // even have.
+  return navigateTo({ path: '/login', query: { next: route.fullPath } })
+}
+
 // ── upload (upload-permission links only) ───────────────────────────────────
 const fileInput = ref<HTMLInputElement>()
 const { enqueue, items: uploads } = useUploader()
 
 function pickFiles() {
+  if (needsSignIn.value) return goSignIn()
   fileInput.value?.click()
 }
 
@@ -315,6 +347,12 @@ async function onDrop(e: DragEvent) {
   dragDepth = 0
   dragging.value = false
   if (!canUpload.value || !data.value || !e.dataTransfer) return
+
+  // Better to say why now than to let every file fail with a 401.
+  if (needsSignIn.value) {
+    message.warning('Sign in to add files to this folder')
+    return goSignIn()
+  }
 
   /*
    * Files only, no directory recreation: creating the tree needs a folder
@@ -374,21 +412,86 @@ watch(
 
 <template>
   <div class="relative min-h-screen" :style="{ backgroundColor: pageBg }">
-    <header class="flex items-center justify-between border-b border-line px-5 py-3">
-      <BrandLogo :height="26" />
-      <div class="flex items-center gap-2">
-        <!-- Only for someone who is signed in: an anonymous visitor has no
-             session to leave and no drive to go to. -->
-        <template v-if="user">
-          <NText depth="3" class="text-xs max-[620px]:hidden">{{ user.email }}</NText>
-          <NButton size="small" quaternary @click="navigateTo('/drive')"> My drive </NButton>
-          <NButton size="small" quaternary :loading="signingOut" @click="signOut">
-            Sign out
-          </NButton>
-        </template>
-        <ThemeToggle />
+    <!-- The same header as the app, so a share link does not look like another
+         product. `home` is null: an anonymous visitor has no drive to go to. -->
+    <AppHeader :home="user ? '/drive' : null">
+      <div class="flex min-w-0 items-center gap-2">
+        <!--
+          Same treatment as the app: below 720px everything moves into the
+          drawer, the theme toggle included — it was sitting next to the
+          hamburger while also appearing inside it.
+
+          The hamburger shows for anonymous visitors too: they have no account
+          actions, but they still need somewhere to change the theme.
+        -->
+        <AppMenuButton @open="menuOpen = true" />
+
+        <div class="flex min-w-0 items-center gap-2 max-[720px]:hidden">
+          <template v-if="user">
+            <span class="block max-w-[200px] truncate text-[13px] opacity-60">
+              {{ user.email }}
+            </span>
+
+            <!-- Icons, like every other action in the app's header. -->
+            <NTooltip :delay="400">
+              <template #trigger>
+                <NButton
+                  quaternary
+                  size="small"
+                  aria-label="My drive"
+                  @click="navigateTo('/drive')"
+                >
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="16"
+                    height="16"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
+                    />
+                  </svg>
+                </NButton>
+              </template>
+              My drive
+            </NTooltip>
+
+            <NTooltip :delay="400">
+              <template #trigger>
+                <NButton
+                  quaternary
+                  size="small"
+                  :loading="signingOut"
+                  aria-label="Sign out"
+                  @click="signOut"
+                >
+                  <svg
+                    v-if="!signingOut"
+                    viewBox="0 0 16 16"
+                    width="16"
+                    height="16"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6.75 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h2.75V12H4V4h2.75z"
+                      opacity=".85"
+                    />
+                    <path
+                      d="M10.28 4.72 9.22 5.78l1.47 1.47H6.5v1.5h4.19l-1.47 1.47 1.06 1.06L13.56 8z"
+                    />
+                  </svg>
+                </NButton>
+              </template>
+              {{ `Sign out (${user.email})` }}
+            </NTooltip>
+          </template>
+
+          <ThemeToggle />
+        </div>
       </div>
-    </header>
+    </AppHeader>
 
     <main
       class="relative mx-auto max-w-[1200px] px-5 pt-6 pb-16"
@@ -449,21 +552,141 @@ watch(
             </NBreadcrumbItem>
           </NBreadcrumb>
 
-          <div v-if="canUpload" class="flex items-center gap-2">
-            <NButton size="small" @click="showNewFolder = true"> New folder </NButton>
-            <NButton size="small" type="primary" @click="pickFiles"> Upload </NButton>
+          <!-- Same shape as the drive's toolbar: the menu on the left, the
+               actions as icons against the right edge. -->
+          <div class="flex min-w-0 items-center gap-2.5">
+            <NTooltip :delay="400">
+              <template #trigger>
+                <NButton
+                  size="small"
+                  quaternary
+                  aria-label="Folder actions"
+                  @click="openBackgroundMenu($event)"
+                >
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="16"
+                    height="16"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="8" cy="3" r="1.5" />
+                    <circle cx="8" cy="8" r="1.5" />
+                    <circle cx="8" cy="13" r="1.5" />
+                  </svg>
+                </NButton>
+              </template>
+              Folder actions
+            </NTooltip>
+
+            <div class="ml-auto flex items-center gap-2.5">
+              <BrowserViewToggle />
+
+              <NTooltip v-if="canUpload && !needsSignIn" :delay="400">
+                <template #trigger>
+                  <NButton size="small" aria-label="New folder" @click="showNewFolder = true">
+                    <svg
+                      viewBox="0 0 16 16"
+                      width="15"
+                      height="15"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
+                        opacity=".35"
+                      />
+                      <path d="M8.75 6.5h-1.5v1.75H5.5v1.5h1.75v1.75h1.5V9.75h1.75v-1.5H8.75z" />
+                    </svg>
+                  </NButton>
+                </template>
+                New folder
+              </NTooltip>
+
+              <!-- Labelled for what it does: pressing "Upload" and landing on a
+                   login page is worse than being told first. -->
+              <NButton
+                v-if="needsSignIn"
+                size="small"
+                type="primary"
+                class="whitespace-nowrap"
+                @click="goSignIn"
+              >
+                Sign in to upload
+              </NButton>
+
+              <NTooltip v-if="canUpload && !needsSignIn" :delay="400">
+                <template #trigger>
+                  <NButton size="small" type="primary" aria-label="Upload" @click="pickFiles">
+                    <svg
+                      viewBox="0 0 16 16"
+                      width="15"
+                      height="15"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M7.25 10.5V4.56L5.03 6.78 3.97 5.72 8 1.69l4.03 4.03-1.06 1.06-2.22-2.22v5.94z"
+                      />
+                      <path
+                        d="M2.5 10.5v2h11v-2H15v2A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-2z"
+                      />
+                    </svg>
+                  </NButton>
+                </template>
+                Upload
+              </NTooltip>
+            </div>
           </div>
         </div>
 
         <NEmpty
           v-if="!sortedFolders.length && !sortedFiles.length && !pendingUploads.length"
-          :description="canUpload ? 'Nothing here yet — you can add files' : 'This folder is empty'"
+          :description="
+            needsSignIn
+              ? 'Nothing here yet — sign in to add files'
+              : canUpload
+                ? 'Nothing here yet — you can add files'
+                : 'This folder is empty'
+          "
           style="padding: 64px 0"
         >
           <template v-if="canUpload" #extra>
-            <NButton size="small" @click="pickFiles"> Choose files </NButton>
+            <NButton size="small" @click="pickFiles">
+              {{ needsSignIn ? 'Sign in' : 'Choose files' }}
+            </NButton>
           </template>
         </NEmpty>
+
+        <!--
+          List view, the same table the drive renders: one header component and
+          one row component, so the two views cannot drift apart.
+        -->
+        <div
+          v-else-if="view === 'list'"
+          class="overflow-x-auto [overscroll-behavior-x:contain] [-webkit-overflow-scrolling:touch]"
+        >
+          <div class="flex flex-col gap-0.5">
+            <BrowserListHeader />
+            <BrowserItemRow
+              v-for="f in sortedFolders"
+              :key="f.id"
+              :item="f"
+              kind="folder"
+              @open="openFolder(f.id)"
+              @contextmenu="openMenu($event, 'folder', f)"
+            />
+            <BrowserPendingRow v-for="u in pendingUploads" :key="u.id" :item="u" />
+            <BrowserItemRow
+              v-for="f in sortedFiles"
+              :key="f.id"
+              :item="f"
+              kind="file"
+              @open="openFile(f.id)"
+              @contextmenu="openMenu($event, 'file', f)"
+            />
+          </div>
+        </div>
 
         <template v-else>
           <section v-if="sortedFolders.length" class="mb-7">
@@ -535,6 +758,8 @@ watch(
     >
       <span>Drop files to upload</span>
     </div>
+
+    <AppNavDrawer v-model:show="menuOpen" :items="menuItems" :email="user?.email" />
 
     <ViewerFileViewer
       v-model:index="viewerIndex"

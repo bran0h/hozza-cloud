@@ -22,7 +22,7 @@ export async function listShareFolder(event: H3Event, share: ResolvedShare, fold
   const [{ data: folders }, { data: files }, { data: crumbRows }] = await Promise.all([
     db
       .from('folders')
-      .select('id, name, created_at, updated_at, visitor_hash')
+      .select('id, name, created_at, updated_at, visitor_hash, owner_id')
       .eq('parent_id', folderId)
       .is('deleted_at', null)
       .order('name'),
@@ -68,8 +68,22 @@ export async function listShareFolder(event: H3Event, share: ResolvedShare, fold
    * delete on those and nothing else. The hash itself never leaves the server —
    * it is the credential the delete endpoints check.
    */
-  const mine = visitorHash(event)
-  const isMine = (row: any) => Boolean(mine && row.visitor_hash && row.visitor_hash === mine)
+  const cookieId = visitorHash(event)
+  const me = await currentUser(event)
+
+  /*
+   * Two ways a row can be yours:
+   *  - you own it, which is now the normal case: writing through a link
+   *    requires an account and the uploader owns what they upload.
+   *  - the cookie matches, for rows created before that was true. Those are
+   *    owned by the link's creator, so ownership alone would lock the person
+   *    who actually added them out of removing them.
+   */
+  const isMine = (row: any) =>
+    Boolean(
+      (me && row.owner_id && row.owner_id === me.id) ||
+      (cookieId && row.visitor_hash && row.visitor_hash === cookieId),
+    )
   const strip = ({ visitor_hash: _drop, ...rest }: any) => rest
 
   return {

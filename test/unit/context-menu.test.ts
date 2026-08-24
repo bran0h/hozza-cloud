@@ -89,7 +89,16 @@ describe('trash menu', () => {
 })
 
 describe('list table layout', () => {
-  const style = src.slice(src.indexOf('<style'))
+  /*
+   * The header moved into a component of its own so the drive and the public
+   * share view render one definition rather than two copies — which is exactly
+   * how a header ends up sitting over the wrong columns.
+   */
+  const headerSrc = readFileSync(
+    resolve(__dirname, '../../app/components/browser/ListHeader.vue'),
+    'utf8',
+  )
+  const style = headerSrc.slice(headerSrc.indexOf('<style'))
 
   /** Every `grid-template-columns` declared for the header, base and media. */
   function headerTrackCounts(): number[] {
@@ -107,7 +116,7 @@ describe('list table layout', () => {
     return out
   }
 
-  const columnCount = (src.match(/\{ key: '[a-z]+', cls: 'col-/g) || []).length
+  const columnCount = (headerSrc.match(/\{ key: '[a-z]+', cls: 'col-/g) || []).length
 
   it('reads the column definition', () => {
     expect(columnCount).toBeGreaterThan(4)

@@ -1,4 +1,11 @@
 <script setup lang="ts">
+/*
+ * The same column tracks as the grid it stands in for. Laid out differently,
+ * the real content jumps into place when it arrives — which is the one thing a
+ * skeleton exists to avoid.
+ */
+const { gridClass, gridStyle } = useDrivePrefs()
+
 withDefaults(
   defineProps<{
     view?: 'grid' | 'list'
@@ -13,7 +20,7 @@ withDefaults(
   <div role="status" aria-live="polite" aria-busy="true">
     <span class="sr-only">Loading folder contents…</span>
 
-    <div v-if="view === 'grid'" class="browser-grid">
+    <div v-if="view === 'grid'" class="browser-grid" :class="gridClass" :style="gridStyle">
       <div v-for="i in count" :key="i" class="overflow-hidden rounded-[10px] border border-line">
         <div class="aspect-square shimmer" />
         <div class="flex flex-col gap-1.5 p-2.5">

@@ -97,7 +97,21 @@ export function useDrivePrefs() {
     }
   }
 
-  return { sortKey, sortDir, view, columns, toggleDir, setSort }
+  /*
+   * What to put on a `.browser-grid` element.
+   *
+   * Lives here rather than in the drive page because four grids need it — the
+   * folder rows, the file rows, the skeleton that stands in for them, and the
+   * share view. A skeleton laid out on different tracks makes the real content
+   * jump into place when it arrives, which is the one thing a skeleton exists to
+   * avoid.
+   */
+  const gridClass = computed(() => (columns.value === 'auto' ? '' : 'has-columns'))
+  const gridStyle = computed(() =>
+    columns.value === 'auto' ? undefined : { '--columns': String(columns.value) },
+  )
+
+  return { sortKey, sortDir, view, columns, gridClass, gridStyle, toggleDir, setSort }
 }
 
 interface Sortable {

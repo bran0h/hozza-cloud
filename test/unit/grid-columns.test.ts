@@ -55,13 +55,14 @@ describe('choosing the column count', () => {
 
   it('still supports automatic when chosen', () => {
     expect(GRID_COLUMN_CHOICES).toContain('auto')
-    expect(drive).toMatch(/columns\.value === 'auto' \? '' : 'has-columns'/)
+    // The decision lives in the composable now, so every grid shares it.
+    expect(prefs).toMatch(/columns\.value === 'auto' \? '' : 'has-columns'/)
   })
 
   it('passes the number as a variable, not a class per count', () => {
     // A class per count would need `grid-cols-7` and friends to exist; the
     // stylesheet can use the number directly.
-    expect(drive).toMatch(/'--columns': String\(columns\.value\)/)
+    expect(prefs).toMatch(/'--columns': String\(columns\.value\)/)
     expect(css).toMatch(/repeat\(var\(--columns\), minmax\(0, 1fr\)\)/)
   })
 
@@ -83,6 +84,48 @@ describe('choosing the column count', () => {
 
   it('is only offered in grid view', () => {
     expect(drive).toMatch(/view\.value === 'grid'\s*\n?\s*\?\s*\[\s*\{\s*label: `Grid columns/)
+  })
+})
+
+/**
+ * Four grids render cards: folders, files, the skeleton that stands in for them,
+ * and the share view. A skeleton on different tracks makes the real content jump
+ * into place when it arrives — the one thing a skeleton exists to avoid.
+ */
+describe('every grid uses the same tracks', () => {
+  const gridUsers = [
+    'app/pages/drive/[[id]].vue',
+    'app/components/browser/BrowserSkeleton.vue',
+    'app/pages/s/[token]/[[id]].vue',
+  ]
+
+  it('reads the column attributes from one place', () => {
+    for (const rel of gridUsers) {
+      const src = read(rel)
+      expect(src, `${rel} does not take gridClass from the prefs`).toMatch(
+        /gridClass[\s\S]{0,80}useDrivePrefs\(\)|useDrivePrefs\(\)[\s\S]{0,120}gridClass/,
+      )
+    }
+  })
+
+  it('and applies them to every browser-grid it renders', () => {
+    for (const rel of gridUsers) {
+      const src = read(rel)
+      // A grid whose class attribute is not followed by the bindings.
+      const bare = [...src.matchAll(/class="browser-grid"(?!\s+:class="gridClass")/g)]
+      expect(
+        bare.map(() => rel),
+        `${rel} has a grid that ignores the setting`,
+      ).toEqual([])
+      expect(src).toMatch(/class="browser-grid" :class="gridClass" :style="gridStyle"/)
+    }
+  })
+
+  it('does not recompute them per page', () => {
+    // Two copies of this logic is how a skeleton ends up on other tracks.
+    const drive = read('app/pages/drive/[[id]].vue')
+    expect(drive).not.toMatch(/'--columns': String\(columns\.value\)/)
+    expect(prefs).toMatch(/'--columns': String\(columns\.value\)/)
   })
 })
 

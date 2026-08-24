@@ -2424,6 +2424,64 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── folder colours ──────────────────────────────────────────────────────────
+{
+  r = await api('/api/folders', {
+    method: 'POST',
+    body: JSON.stringify({ parentId: rootId, name: 'Coloured', color: 'teal' }),
+  })
+  check('a folder can be created with a colour', r.body?.color === 'teal', JSON.stringify(r.body))
+  const colouredId = r.body?.id
+
+  r = await api(`/api/folders/${rootId}`)
+  const listed = (r.body?.folders ?? []).find((f) => f.id === colouredId)
+  check('and the listing carries it', listed?.color === 'teal', String(listed?.color))
+
+  r = await api(`/api/folders/${colouredId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ color: 'violet' }),
+  })
+  check('an existing folder can be recoloured', r.body?.color === 'violet', JSON.stringify(r.body))
+
+  r = await api(`/api/folders/${colouredId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ color: null }),
+  })
+  check('and the accent can be cleared', r.body?.color === null, JSON.stringify(r.body))
+
+  /*
+   * A palette key, never a hex. Rejected by the schema *and* by a check
+   * constraint, so a write path that forgot to validate still cannot put junk
+   * in the column.
+   */
+  r = await api(`/api/folders/${colouredId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ color: '#ff0000' }),
+  })
+  check('a raw hex is refused', r.status === 400, `HTTP ${r.status}`)
+
+  r = await api('/api/folders', {
+    method: 'POST',
+    body: JSON.stringify({ parentId: rootId, name: 'Bad colour', color: 'chartreuse' }),
+  })
+  check('and so is a colour outside the palette', r.status === 400, `HTTP ${r.status}`)
+
+  const direct = await sql
+    .query(`update public.folders set color = 'neon' where id = $1`, [colouredId])
+    .then(() => null)
+    .catch((e) => e)
+  check(
+    'the database refuses it too, whatever the API does',
+    Boolean(direct),
+    direct ? 'constraint held' : 'constraint missing — junk can reach the column',
+  )
+
+  await api('/api/items/delete', {
+    method: 'POST',
+    body: JSON.stringify({ folderIds: [colouredId], fileIds: [] }),
+  })
+}
+
 // ── sharing a single file ───────────────────────────────────────────────────
 /*
  * "Send me that one PDF" used to mean making a folder for it. The interesting

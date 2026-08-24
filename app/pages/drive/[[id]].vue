@@ -22,6 +22,7 @@ import {
   entriesFromInput,
   type UploadEntry,
 } from '~/utils/directoryUpload'
+import { FOLDER_COLORS, FOLDER_COLOR_KEYS } from '~~/shared/constants'
 import type { FileRow, FolderRow } from '~~/shared/types'
 /*
  * Imported by hand, not auto-imported.
@@ -34,6 +35,18 @@ import type { FileRow, FolderRow } from '~~/shared/types'
  * get wrong — and needs no rescan when the file is new.
  */
 import ShareFileModal from '~/components/share/FileModal.vue'
+
+/** Sentence case for the menu; the palette keys are lowercase identifiers. */
+const COLOR_LABELS: Record<string, string> = {
+  red: 'Red',
+  amber: 'Amber',
+  green: 'Green',
+  teal: 'Teal',
+  blue: 'Blue',
+  violet: 'Violet',
+  pink: 'Pink',
+  slate: 'Slate',
+}
 
 const route = useRoute()
 const user = useSupabaseUser()
@@ -488,11 +501,6 @@ watch(
       .map((u) => u.row as any)
       .filter((row) => row && !have.has(row.id))
 
-    // Usage just changed, and a meter that still reads half-full while an
-    // upload is being refused is worse than no meter. Named apart from the
-    // listing's own refresh(), which must NOT run per upload.
-    void refreshProfile()
-
     if (!arrivals.length) return
 
     /*
@@ -506,6 +514,38 @@ watch(
     data.value = { ...listing, files: [...(listing.files ?? []), ...arrivals] }
   },
 )
+
+/*
+ * Usage is re-read when the queue drains, not per file.
+ *
+ * Fifty uploads meant fifty requests for the same number, and the meter can
+ * only be wrong by the size of what is still in flight — which is exactly what
+ * the queue itself is showing.
+ */
+const uploadsInFlight = computed(
+  () =>
+    uploads.value.filter(
+      (u) => u.state !== 'done' && u.state !== 'error' && u.state !== 'cancelled',
+    ).length,
+)
+
+watch(uploadsInFlight, (now, before) => {
+  if (before > 0 && now === 0) void refreshProfile()
+})
+
+/** Repaints the selected folder, or clears the accent for 'none'. */
+async function recolour(value: string) {
+  const folder = selectedFolder.value
+  if (!folder) return
+
+  const color = value === 'none' ? null : value
+  try {
+    await $fetch(`/api/folders/${folder.id}`, { method: 'PATCH', body: { color } })
+    await refresh()
+  } catch (e: any) {
+    message.error(e?.data?.message ?? 'Could not change the colour')
+  }
+}
 
 // ── move ────────────────────────────────────────────────────────────────────
 const drag = useItemDrag()
@@ -755,6 +795,39 @@ const menuOptions = computed<DropdownOption[]>(() => {
   if (n === 1 && selectedFolder.value) {
     options.push({ label: 'Download as zip', key: 'zip' })
   }
+
+  /*
+   * Colour as a submenu rather than another dialog: it is a one-click change,
+   * and every other folder action already lives in this menu.
+   */
+  if (canModifySelection.value && n === 1 && selectedFolder.value) {
+    const current = (selectedFolder.value as any).color ?? null
+    options.push({
+      label: 'Colour',
+      key: 'color',
+      children: [
+        {
+          label: current === null ? 'No colour ✓' : 'No colour',
+          key: 'color:none',
+        },
+        ...FOLDER_COLOR_KEYS.map((key) => ({
+          label: current === key ? `${COLOR_LABELS[key]} ✓` : COLOR_LABELS[key],
+          key: `color:${key}`,
+          // A dot in the actual colour, so the names are not the only cue.
+          icon: () =>
+            h('span', {
+              style: {
+                display: 'inline-block',
+                width: '10px',
+                height: '10px',
+                borderRadius: '999px',
+                backgroundColor: FOLDER_COLORS[key],
+              },
+            }),
+        })),
+      ],
+    })
+  }
   if (isOwner.value && n === 1 && selectedFolder.value) {
     options.push({
       label: selectedIsShared.value ? 'Manage sharing…' : 'Share…',
@@ -834,8 +907,9 @@ function onMenuSelect(key: string) {
       void moveToParent()
       break
     default:
-      // `sort:<key>` from the submenu.
+      // `sort:<key>` and `color:<key>` from the submenus.
       if (key.startsWith('sort:')) setSort(key.slice(5) as SortKey)
+      else if (key.startsWith('color:')) void recolour(key.slice(6))
   }
 }
 

@@ -12,6 +12,7 @@ import {
   NText,
   useMessage,
 } from 'naive-ui'
+import type { FolderColor } from '~~/shared/constants'
 import { emptyShareOptions, toSharePayload, validateShareOptions } from '~/utils/shareOptions'
 
 const props = defineProps<{ parentId: string }>()
@@ -22,6 +23,7 @@ const message = useMessage()
 const config = useRuntimeConfig()
 
 const name = ref('')
+const color = ref<FolderColor | null>(null)
 const busy = ref(false)
 
 type Mode = 'private' | 'link' | 'invite'
@@ -41,6 +43,7 @@ const origin = computed(
 
 function reset() {
   name.value = ''
+  color.value = null
   tab.value = 'private'
   linkOptions.value = emptyShareOptions()
   emails.value = []
@@ -75,7 +78,7 @@ async function create() {
   try {
     const folder = await $fetch<{ id: string; name: string }>('/api/folders', {
       method: 'POST',
-      body: { parentId: props.parentId, name: trimmed },
+      body: { parentId: props.parentId, name: trimmed, color: color.value },
     })
 
     // Sharing is best-effort: the folder exists either way, and losing the
@@ -159,6 +162,13 @@ async function copyLink() {
     <!-- ── the form ────────────────────────────────────────────────── -->
     <NSpace v-else vertical size="large">
       <NInput v-model:value="name" placeholder="Folder name" autofocus @keydown.enter="create" />
+
+      <!-- Optional, and off by default: most folders want no accent, and a
+           required choice would be a decision for nothing. -->
+      <div>
+        <NText depth="3" class="mb-2 block text-xs"> Colour (optional) </NText>
+        <BrowserColorPicker v-model="color" />
+      </div>
 
       <NTabs v-model:value="tab" type="segment" size="small" animated>
         <NTabPane name="private" tab="Private">

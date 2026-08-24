@@ -156,7 +156,8 @@ describe('breadcrumbs receive drops', () => {
     it(`${rel} does not offer the folder already open as a destination`, () => {
       // The server would report it as "already there"; better not to invite it.
       const over = src.slice(src.indexOf('function onCrumbDragOver('))
-      expect(over.slice(0, over.indexOf('\n}'))).toMatch(/data\.value\?\.folder\.id/)
+      // `folder?.id` on the share page, since a file share has no folder at all.
+      expect(over.slice(0, over.indexOf('\n}'))).toMatch(/data\.value\?\.folder\??\.id/)
     })
 
     it(`${rel} highlights the crumb with CSS, not a utility`, () => {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { NEllipsis, NText } from 'naive-ui'
+import { folderColorHex } from '~~/shared/constants'
 import { formatBytes } from '~/utils/format'
 
 const props = defineProps<{
@@ -10,9 +11,13 @@ const props = defineProps<{
     file_count?: number
     share_links?: number
     share_people?: number
+    /** A palette key, or null for the default grey. */
+    color?: string | null
   }
   selected?: boolean
 }>()
+
+const accent = computed(() => folderColorHex(props.folder.color))
 
 const links = computed(() => props.folder.share_links ?? 0)
 const people = computed(() => props.folder.share_people ?? 0)
@@ -147,9 +152,12 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
     </span>
 
     <div class="browser-thumb">
+      <!-- The icon is painted as a mask over `currentColor`, so an accent is
+           one declaration rather than a second set of artwork. -->
       <BrowserFileTypeIcon
         src="/icons/filetypes/folder.svg"
         class="w-[44%] max-w-[68px] opacity-90"
+        :style="accent ? { color: accent } : undefined"
       />
     </div>
     <div class="flex min-w-0 flex-col gap-0.5 px-2.5 pt-2 pb-2.5">

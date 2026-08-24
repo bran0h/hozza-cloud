@@ -25,7 +25,7 @@ export async function listShareFolder(event: H3Event, share: ResolvedShare, fold
   const [{ data: folders }, { data: files }, { data: crumbRows }] = await Promise.all([
     db
       .from('folders')
-      .select('id, name, created_at, updated_at, visitor_hash, owner_id')
+      .select('id, name, created_at, updated_at, visitor_hash, owner_id, color')
       .eq('parent_id', folderId)
       .is('deleted_at', null)
       .order('name'),

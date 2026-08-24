@@ -29,6 +29,25 @@ const hidden = computed(() => items.value.length - shown.value.length)
 
 const failed = computed(() => items.value.filter((i) => i.state === 'error').length)
 
+/*
+ * Progress across the batch, not a count of what is left.
+ *
+ * "Uploading 12 files" said nothing about how far along it was — with fifty
+ * files the only way to tell was to watch the list scroll past. Cancelled items
+ * leave both halves, or the total keeps counting things nobody is waiting for.
+ */
+const counted = computed(() => items.value.filter((i) => i.state !== 'cancelled'))
+const finished = computed(
+  () => counted.value.filter((i) => i.state === 'done' || i.state === 'error').length,
+)
+
+const title = computed(() => {
+  const total = counted.value.length
+  if (!total) return 'Uploads'
+  if (remaining.value > 0) return `Uploading ${finished.value} of ${total}`
+  return failed.value ? `${finished.value - failed.value} of ${total} uploaded` : 'Uploads finished'
+})
+
 const LABEL: Record<string, string> = {
   queued: 'Waiting',
   thumbnailing: 'Preparing',
@@ -58,11 +77,7 @@ const LABEL: Record<string, string> = {
     >
       <NCard size="small" :bordered="true">
         <template #header>
-          <span style="font-size: 13px">
-            {{
-              remaining > 0 ? `Uploading ${remaining} file${remaining === 1 ? '' : 's'}` : 'Uploads'
-            }}
-          </span>
+          <span class="text-[13px]">{{ title }}</span>
         </template>
         <template #header-extra>
           <NButton text size="tiny" @click="clearFinished"> Clear </NButton>

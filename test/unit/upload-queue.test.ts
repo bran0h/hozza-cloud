@@ -49,8 +49,22 @@ describe('UploadQueue', () => {
     expect(mount(UploadQueue).text()).toContain('1 failed')
   })
 
-  it('counts only unfinished uploads in the header', () => {
+  it('reports progress through the batch, not just what is left', () => {
+    /*
+     * "Uploading 2 files" said nothing about how far along a batch was — with
+     * fifty files the only way to tell was to watch the list scroll past.
+     */
     seed(['done', 'uploading', 'queued', 'error', 'cancelled'])
-    expect(mount(UploadQueue).text()).toContain('Uploading 2 files')
+    // done + error = 2 finished, of 4 counted; the cancelled one leaves both
+    // halves, or the total keeps counting what nobody waits for.
+    expect(mount(UploadQueue).text()).toContain('Uploading 2 of 4')
+  })
+
+  it('says what happened once the queue drains', () => {
+    seed(['done', 'done', 'error'])
+    expect(mount(UploadQueue).text()).toContain('2 of 3 uploaded')
+
+    seed(['done', 'done'])
+    expect(mount(UploadQueue).text()).toContain('Uploads finished')
   })
 })

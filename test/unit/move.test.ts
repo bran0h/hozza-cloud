@@ -218,3 +218,41 @@ describe('moving inside a share', () => {
     expect(onDrop.slice(0, onDrop.indexOf('\n}'))).toMatch(/if \(isInternalDrag\(e\)\) return/)
   })
 })
+
+/**
+ * The highlight must never appear when nothing is being dragged.
+ *
+ * It did: `crumbOver` is null with no drag in progress, and a crumb's id is
+ * also null before the listing arrives, so comparing them directly was
+ * `null === null` — "My Drive" rendered outlined and filled blue on every first
+ * load, as though something were hovering over it.
+ */
+describe('the crumb highlight needs a real target', () => {
+  for (const rel of ['app/pages/drive/[[id]].vue', 'app/pages/s/[token]/[[id]].vue']) {
+    const src = read(rel)
+
+    it(`${rel} compares through a guard, not directly`, () => {
+      expect(src).toMatch(/'is-crumb-target': isCrumbTarget\(/)
+      // The bare comparison is what produced null === null.
+      expect(src).not.toMatch(/'is-crumb-target': crumbOver ===/)
+    })
+
+    it(`${rel} requires the target to exist`, () => {
+      const fn = src.slice(src.indexOf('function isCrumbTarget('))
+      const body = fn.slice(0, fn.indexOf('\n}'))
+      expect(body).toMatch(/!== null/)
+    })
+  }
+
+  it('is false with nothing dragging, and true only for the hovered crumb', () => {
+    // The logic itself, independent of the pages.
+    const isCrumbTarget = (over: string | null, target: string | null) =>
+      target !== null && over === target
+
+    expect(isCrumbTarget(null, null), 'highlighted with no drag at all').toBe(false)
+    expect(isCrumbTarget(null, 'folder-1')).toBe(false)
+    expect(isCrumbTarget('folder-1', null)).toBe(false)
+    expect(isCrumbTarget('folder-1', 'folder-2')).toBe(false)
+    expect(isCrumbTarget('folder-1', 'folder-1')).toBe(true)
+  })
+})

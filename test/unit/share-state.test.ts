@@ -100,7 +100,7 @@ describe('share modal', () => {
     expect(text).toContain('Stop sharing')
     expect(text).not.toContain('Share by email')
     // A link-shared folder is managed as a link, full stop — no side door back
-    // into inviting people.
+    // into inviting people. Both panels are one-way, symmetrically.
     expect(text).not.toContain('Invite')
     // Not merely hidden: naive-ui injects its styles after the stylesheet, so a
     // `hidden` utility loses to its own rule and one lonely tab survives.
@@ -113,8 +113,13 @@ describe('share modal', () => {
     expect(text).toContain(person.email)
     // Invites need a way out too, not just Remove on each row.
     expect(text).toContain('Stop sharing')
-    // No link controls: creating one is an explicit extra step, not the default.
+    /*
+     * And no way across to a public link. Offering "open this to anyone"
+     * alongside the list of named people invites exactly the mistake this
+     * dialog exists to prevent — sharing the other way means revoking first.
+     */
     expect(text).not.toContain('Create link')
+    expect(text).not.toContain('anyone can open')
     expect(document.querySelector('.n-tabs-nav')).toBeNull()
   })
 

@@ -4,15 +4,12 @@ import { NButton, NRadio, NRadioGroup, NSpace, NText } from 'naive-ui'
 defineProps<{
   shares: { id: string; email: string | null; permission: 'read' | 'upload' }[]
   busy: boolean
-  /** Shows the way out to the other kind of share. Only set when it is hidden. */
-  offerLink?: boolean
 }>()
 
 const emit = defineEmits<{
   invite: [emails: string[], permission: 'read' | 'upload']
   revoke: [id: string]
   revokeAll: []
-  addLink: []
 }>()
 
 const emails = ref<string[]>([])
@@ -62,17 +59,16 @@ defineExpose({ clear: () => (emails.value = []) })
       </ul>
     </div>
 
-    <!-- Removing people one by one is fiddly when the answer is "nobody". -->
-    <NSpace v-if="shares.length" justify="space-between" align="center">
-      <NButton type="error" ghost :disabled="busy" @click="emit('revokeAll')">
-        Stop sharing
-      </NButton>
-      <NButton v-if="offerLink" text size="small" class="text-xs" @click="emit('addLink')">
-        Create a link anyone can open as well
-      </NButton>
-    </NSpace>
-    <NButton v-else-if="offerLink" text size="small" class="text-xs" @click="emit('addLink')">
-      Create a link anyone can open as well
+    <!--
+      Removing people one by one is fiddly when the answer is "nobody".
+
+      No way across to a public link from here: a folder shared with named
+      people is shared with named people, and offering to open it to anyone
+      alongside the list of who has access invites exactly the mistake this
+      dialog is meant to prevent.
+    -->
+    <NButton v-if="shares.length" type="error" ghost :disabled="busy" @click="emit('revokeAll')">
+      Stop sharing
     </NButton>
   </NSpace>
 </template>

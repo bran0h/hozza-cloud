@@ -46,24 +46,17 @@ const hasPeople = computed(() => emailShares.value.length > 0)
  * drops the picker and manages that kind directly.
  *
  * Both kinds at once, or neither, is the only case where a choice is real.
- * `alsoAdd` is the deliberate escape hatch: adding the other kind stays
- * possible, it just isn't what the dialog opens on.
+ * There is deliberately no way across from one kind to the other: a folder
+ * shared with named people should not offer to open itself to anyone, and vice
+ * versa. Sharing the other way means revoking first.
  */
-const alsoAdd = ref(false)
 const singleKind = computed<'link' | 'people' | null>(() => {
-  if (alsoAdd.value) return null
   if (hasLink.value && !hasPeople.value) return 'link'
   if (hasPeople.value && !hasLink.value) return 'people'
   return null
 })
 
 const tab = ref<'link' | 'people'>('link')
-
-/** Reveals the other kind of share, which the dialog does not offer up front. */
-function alsoShareAs(kind: 'link' | 'people') {
-  alsoAdd.value = true
-  tab.value = kind
-}
 watch(singleKind, (kind) => {
   if (kind) tab.value = kind
 })
@@ -79,11 +72,6 @@ const subtitle = computed(() => {
   if (singleKind.value !== 'people') return ''
   const n = emailShares.value.length
   return `Shared with ${n} ${n === 1 ? 'person' : 'people'}`
-})
-
-// A dialog reopened later must not inherit the last visit's escape hatch.
-watch(show, (open) => {
-  if (!open) alsoAdd.value = false
 })
 
 // ── form state ──────────────────────────────────────────────────────────────
@@ -289,11 +277,9 @@ async function copyLink() {
           ref="peoplePanel"
           :shares="emailShares"
           :busy="busy"
-          offer-link
           @invite="inviteEmails"
           @revoke="revoke"
           @revoke-all="revokeAllEmails"
-          @add-link="alsoShareAs('link')"
         />
 
         <NTabs v-else v-model:value="tab" type="line" animated>

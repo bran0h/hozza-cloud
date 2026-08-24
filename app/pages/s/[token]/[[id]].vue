@@ -324,6 +324,16 @@ async function moveToParent(row: any, kind: 'file' | 'folder') {
 // Breadcrumbs are drop targets here too, for dragging back up the share.
 const crumbOver = ref<string | null>(null)
 
+/*
+ * Both sides must be a real id: `crumbOver` is null when nothing is dragging,
+ * and a crumb id is null before the listing arrives — so comparing them
+ * directly was `null === null`, and the first crumb rendered highlighted on
+ * every first load.
+ */
+function isCrumbTarget(id: string | null): boolean {
+  return id !== null && crumbOver.value === id
+}
+
 function onCrumbDragOver(e: DragEvent, id: string | null) {
   if (!id || !isInternalDrag(e) || !drag.canDropInto(id)) return
   if (id === data.value?.folder.id) return
@@ -645,7 +655,7 @@ watch(
                move something out of where it is. -->
           <NBreadcrumb>
             <NBreadcrumbItem
-              :class="{ 'is-crumb-target': crumbOver === (data.breadcrumbs[0]?.id ?? null) }"
+              :class="{ 'is-crumb-target': isCrumbTarget(data.breadcrumbs[0]?.id ?? null) }"
               @click="navigateTo(`/s/${token}`)"
               @dragover="onCrumbDragOver($event, data.breadcrumbs[0]?.id ?? null)"
               @dragleave="crumbOver = null"
@@ -656,7 +666,7 @@ watch(
             <NBreadcrumbItem
               v-for="crumb in data.breadcrumbs.slice(1)"
               :key="crumb.id"
-              :class="{ 'is-crumb-target': crumbOver === crumb.id }"
+              :class="{ 'is-crumb-target': isCrumbTarget(crumb.id) }"
               @click="openFolder(crumb.id)"
               @dragover="onCrumbDragOver($event, crumb.id)"
               @dragleave="crumbOver = null"

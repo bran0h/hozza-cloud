@@ -114,7 +114,9 @@ export function useUploader() {
 
       if (ticket.multipart) {
         patch(item.id, { uploadId: ticket.multipart.uploadId })
-        await uploadInParts(item, ticket.multipart)
+        // `ticket.fileId`, not `item.fileId`: patch() replaces the item in the
+        // array rather than mutating it, so this local object still says null.
+        await uploadInParts(item, ticket.multipart, ticket.fileId)
       } else {
         await putWithProgress(item.id, ticket.uploadUrl, item.file, ticket.headers, (pct) =>
           patch(item.id, { progress: pct }),
@@ -171,7 +173,20 @@ export function useUploader() {
    * bandwidth while making progress reporting a guess, and the point here is
    * that a dropped connection costs one part rather than the whole file.
    */
-  async function uploadInParts(item: UploadItem, plan: NonNullable<UploadTicket['multipart']>) {
+  async function uploadInParts(
+    item: UploadItem,
+    plan: NonNullable<UploadTicket['multipart']>,
+    /*
+     * Passed in rather than read off `item`.
+     *
+     * `patch()` is immutable — it rebuilds the array with a new object — so the
+     * `item` a caller is holding never gains the fields patched after it was
+     * captured. Reading `item.fileId` here posted to
+     * `/api/files/null/multipart/complete` and every large upload failed at the
+     * final step.
+     */
+    fileId: string,
+  ) {
     const done: Array<{ partNumber: number; etag: string }> = []
     const total = item.file.size
 
@@ -197,7 +212,7 @@ export function useUploader() {
       done.push({ partNumber: part.partNumber, etag })
     }
 
-    await $fetch(`/api/files/${item.fileId}/multipart/complete`, {
+    await $fetch(`/api/files/${fileId}/multipart/complete`, {
       method: 'POST',
       body: { uploadId: plan.uploadId, parts: done },
     })

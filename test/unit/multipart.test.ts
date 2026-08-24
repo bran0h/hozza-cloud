@@ -96,3 +96,41 @@ describe('the committed CORS policy supports multipart', () => {
     }
   })
 })
+
+/**
+ * `patch()` is immutable: it rebuilds the queue with a new object rather than
+ * mutating the existing one. So an `item` a function is already holding never
+ * gains the fields patched after it was captured.
+ *
+ * That is not theoretical — `uploadInParts` read `item.fileId`, which was still
+ * null, and posted to `/api/files/null/multipart/complete`. All four parts had
+ * uploaded; only the final assembly failed.
+ */
+describe('a captured item never sees later patches', () => {
+  const uploader = readFileSync(resolve(__dirname, '../../app/composables/useUploader.ts'), 'utf8')
+
+  it('patch replaces the item rather than mutating it', () => {
+    // The premise. If this ever changes, the rule below stops mattering.
+    expect(uploader).toMatch(/items\.value = items\.value\.map\(/)
+  })
+
+  it('takes the file id as an argument instead of reading it back', () => {
+    const fn = uploader.slice(uploader.indexOf('async function uploadInParts('))
+    // The comment in there quotes the bug in order to explain it, so scan the
+    // code rather than the prose.
+    const body = fn.slice(0, fn.indexOf('\n  }')).replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(body, 'item.fileId is null for the whole of this call').not.toMatch(/item\.fileId/)
+    expect(body).toMatch(/\$\{fileId\}\/multipart\/complete/)
+  })
+
+  it('and is given the id from the ticket at the call site', () => {
+    expect(uploader).toMatch(/uploadInParts\(item, ticket\.multipart, ticket\.fileId\)/)
+  })
+
+  it('reads a fresh item when cancelling, which is why that one is safe', () => {
+    // cancel() looks the item up in the live array rather than closing over it.
+    const cancel = uploader.slice(uploader.indexOf('function cancel('))
+    const body = cancel.slice(0, cancel.indexOf('\n  }'))
+    expect(body).toMatch(/items\.value\.find\(/)
+  })
+})

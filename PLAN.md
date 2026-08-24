@@ -1747,6 +1747,11 @@ told.
   the client's cancel button — parts already stored are billable until someone
   says otherwise. The lifecycle rule (§6.4) is the backstop for what neither
   catches.
+- **`patch()` on the upload queue is immutable** — it rebuilds the array with a
+  new object — so an `item` a function already holds never gains fields patched
+  after it was captured. `uploadInParts` read `item.fileId`, which was still
+  null, and posted to `/api/files/null/multipart/complete`: all the parts had
+  uploaded and only the assembly failed. Ids are passed in, not read back.
 - **`ETag` must be in the bucket's CORS ExposeHeaders** (§6.3, and
   `r2-cors.json` at the repo root, which a test asserts). Without it the browser
   hides the part identifier and _every_ large upload fails at the last step with

@@ -266,6 +266,19 @@ function crumbTarget(crumb: Crumb): string | null {
   return crumb.id ?? driveRootId.value ?? null
 }
 
+/*
+ * Both sides must be a real id.
+ *
+ * `crumbOver` is null when nothing is being dragged, and before the listing
+ * arrives `crumbTarget()` is null too — so `crumbOver === crumbTarget(crumb)`
+ * was `null === null` on every first load, and "My Drive" rendered highlighted
+ * as though something were hovering over it.
+ */
+function isCrumbTarget(crumb: Crumb): boolean {
+  const target = crumbTarget(crumb)
+  return target !== null && crumbOver.value === target
+}
+
 function onCrumbDragOver(e: DragEvent, crumb: Crumb) {
   const target = crumbTarget(crumb)
   if (!target || !isInternalDrag(e) || !drag.canDropInto(target)) return
@@ -905,7 +918,7 @@ function confirmDelete() {
           <NBreadcrumbItem
             v-for="(crumb, i) in crumbs"
             :key="crumb.id ?? `root-${i}`"
-            :class="{ 'is-crumb-target': crumbOver === crumbTarget(crumb) }"
+            :class="{ 'is-crumb-target': isCrumbTarget(crumb) }"
             @click="openCrumb(crumb)"
             @dragover="onCrumbDragOver($event, crumb)"
             @dragleave="crumbOver = null"

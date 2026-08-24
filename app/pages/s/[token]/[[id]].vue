@@ -264,12 +264,16 @@ function download(id: string) {
 }
 
 function confirmRemove(t: { kind: 'file' | 'folder'; id: string; name: string }) {
-  dialog.warning({
+  // `d.loading` spins *and* disables the button. naive-ui awaits the handler
+  // but leaves the button enabled, so the dialog sat there for the length of the
+  // request and each click sent another delete.
+  const d = dialog.warning({
     title: t.kind === 'file' ? 'Remove this file?' : 'Remove this folder?',
     content: `“${t.name}” goes to the owner's trash. You will not be able to restore it yourself.`,
     positiveText: 'Remove',
     negativeText: 'Keep',
     onPositiveClick: async () => {
+      d.loading = true
       try {
         await $fetch(
           t.kind === 'file'
@@ -281,6 +285,8 @@ function confirmRemove(t: { kind: 'file' | 'folder'; id: string; name: string })
         message.success('Removed')
       } catch (e: any) {
         message.error(e?.data?.message ?? 'Could not remove that')
+      } finally {
+        d.loading = false
       }
     },
   })
@@ -314,8 +320,13 @@ function onDragStart(e: DragEvent, row: any, kind: 'file' | 'folder') {
   })
 }
 
+/** True while a change is being written, so a second drop cannot race it. */
+const mutating = ref(false)
+
 async function runMove(body: { folderIds: string[]; fileIds: string[]; targetFolderId: string }) {
   if (!body.folderIds.length && !body.fileIds.length) return
+  if (mutating.value) return
+  mutating.value = true
   try {
     const res = await $fetch<{
       moved: number
@@ -332,6 +343,8 @@ async function runMove(body: { folderIds: string[]; fileIds: string[]; targetFol
     }
   } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not move')
+  } finally {
+    mutating.value = false
   }
 }
 

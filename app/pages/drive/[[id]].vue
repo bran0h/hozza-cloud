@@ -542,6 +542,10 @@ watch(uploadsInFlight, (now, before) => {
 async function recolour(value: string) {
   const folder = selectedFolder.value
   if (!folder) return
+  // The submenu stays open, so a second colour can be clicked mid-request.
+  if (mutating.value) return
+
+  mutating.value = true
 
   const color = value === 'none' ? null : value
   try {
@@ -549,8 +553,19 @@ async function recolour(value: string) {
     await refresh()
   } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not change the colour')
+  } finally {
+    mutating.value = false
   }
 }
+
+/**
+ * True while a change is being written.
+ *
+ * One flag for the actions reached from the context menu — rename, recolour,
+ * move — because they are mutually exclusive in practice and every one of them
+ * ends in a refresh() that would race the others.
+ */
+const mutating = ref(false)
 
 // ── move ────────────────────────────────────────────────────────────────────
 const drag = useItemDrag()
@@ -612,6 +627,10 @@ async function moveToParent(only?: string) {
 
 async function runMove(body: { folderIds: string[]; fileIds: string[]; targetFolderId: string }) {
   if (!body.folderIds.length && !body.fileIds.length) return
+  // A second drop mid-request would move the same rows twice — harmless in the
+  // database, confusing on screen, and a wasted round trip.
+  if (mutating.value) return
+  mutating.value = true
   try {
     const res = await $fetch<{ moved: number; skipped: Array<{ name?: string; reason: string }> }>(
       '/api/items/move',
@@ -622,6 +641,8 @@ async function runMove(body: { folderIds: string[]; fileIds: string[]; targetFol
     reportMove(res)
   } catch (e: any) {
     message.error(e?.data?.message ?? 'Could not move')
+  } finally {
+    mutating.value = false
   }
 }
 
@@ -1018,7 +1039,12 @@ function startRename() {
 
 async function commitRename() {
   if (!renaming.value?.name.trim()) return
+  // Enter fires on keydown and the field also commits on blur, so the same
+  // rename could be sent twice from one interaction.
+  if (mutating.value) return
+
   const { kind, id, name } = renaming.value
+  mutating.value = true
   try {
     await $fetch(`/api/${kind === 'file' ? 'files' : 'folders'}/${id}`, {
       method: 'PATCH',
@@ -1028,6 +1054,8 @@ async function commitRename() {
     await refresh()
   } catch (e: any) {
     message.error(e?.data?.message ?? 'Rename failed')
+  } finally {
+    mutating.value = false
   }
 }
 
@@ -1039,7 +1067,15 @@ function confirmDelete() {
     n === 1 ? `"${selectedFolder.value?.name ?? selectedFile.value?.name}"` : `${n} items`
   const warnsAboutContents = selection.folderIds.value.length > 0
 
-  dialog.warning({
+  /*
+   * `d.loading` while the request runs.
+   *
+   * naive-ui awaits the handler and only then closes the dialog, but it leaves
+   * the button enabled meanwhile — so the dialog sat there for the length of the
+   * request and every further click fired another delete. `loading` both spins
+   * the button and disables it.
+   */
+  const d = dialog.warning({
     title: 'Move to trash?',
     content: warnsAboutContents
       ? `${label} will be moved to the trash, along with everything inside any selected folders.`
@@ -1047,6 +1083,7 @@ function confirmDelete() {
     positiveText: 'Move to trash',
     negativeText: 'Cancel',
     onPositiveClick: async () => {
+      d.loading = true
       try {
         const res = await $fetch<{ skipped: Array<{ reason: string }> }>('/api/items/delete', {
           method: 'POST',
@@ -1062,6 +1099,8 @@ function confirmDelete() {
         await refresh()
       } catch (e: any) {
         message.error(e?.data?.message ?? 'Delete failed')
+      } finally {
+        d.loading = false
       }
     },
   })

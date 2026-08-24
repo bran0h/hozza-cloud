@@ -19,6 +19,8 @@ interface Share {
   token: string | null
   permission: 'read' | 'upload'
   expires_at: string | null
+  /** Null until somebody opens the link; LinkPanel renders it. */
+  last_accessed_at: string | null
   hasPassword: boolean
 }
 

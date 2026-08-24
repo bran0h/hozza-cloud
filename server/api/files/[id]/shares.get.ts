@@ -23,7 +23,9 @@ export default defineEventHandler(async (event) => {
 
   const { data } = await db
     .from('folder_shares')
-    .select('id, audience, email, token, permission, expires_at, created_at, password_hash')
+    .select(
+      'id, audience, email, token, permission, expires_at, created_at, last_accessed_at, password_hash',
+    )
     .eq('file_id', fileId)
     .is('revoked_at', null)
     .order('created_at')

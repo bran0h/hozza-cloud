@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { NAlert, NButton, NInput, NInputGroup, NSpace, NText } from 'naive-ui'
+import { formatDateTime } from '~/utils/format'
 import type { ShareOptions } from '~/utils/shareOptions'
 
 const props = defineProps<{
   /** The live public link, or null when none has been created yet. */
-  share: { id: string; hasPassword: boolean } | null
+  share: { id: string; hasPassword: boolean; last_accessed_at?: string | null } | null
   url: string
   busy: boolean
 }>()
@@ -33,6 +34,16 @@ function submit() {
         <NInput :value="url" readonly />
         <NButton type="primary" @click="emit('copy')"> Copy </NButton>
       </NInputGroup>
+      <!-- "Sent it — did they open it?" is what a share dialog is opened to
+           answer, and the column recording it was never written until now. -->
+      <NText depth="3" class="block text-xs">
+        {{
+          share.last_accessed_at
+            ? `Last opened ${formatDateTime(share.last_accessed_at)}`
+            : 'Not opened yet'
+        }}
+      </NText>
+
       <NAlert v-if="share.hasPassword" type="info" :bordered="false">
         This link asks for a password before showing anything.
       </NAlert>

@@ -567,6 +567,32 @@ async function recolour(value: string) {
  */
 const mutating = ref(false)
 
+/*
+ * Cut and paste, which is a move said differently.
+ *
+ * Held in page state rather than the system clipboard: the ids mean nothing to
+ * any other application, and reading the clipboard needs a permission prompt
+ * for no gain.
+ */
+const clipboard = ref<{ folderIds: string[]; fileIds: string[] } | null>(null)
+
+function cutSelection() {
+  const targets = moveTargets()
+  if (!targets.folderIds.length && !targets.fileIds.length) return
+  clipboard.value = targets
+  const n = targets.folderIds.length + targets.fileIds.length
+  message.info(`${n} item${n === 1 ? '' : 's'} ready to move — paste in another folder`)
+}
+
+async function pasteSelection() {
+  const cut = clipboard.value
+  const target = data.value?.folder.id
+  if (!cut || !target) return
+
+  clipboard.value = null
+  await runMove({ ...cut, targetFolderId: target })
+}
+
 // ── move ────────────────────────────────────────────────────────────────────
 const drag = useItemDrag()
 const showMove = ref(false)
@@ -666,6 +692,39 @@ function reportMove(res: { moved: number; skipped: Array<{ name?: string; reason
   if (moved) message.warning(`Moved ${moved}; ${skipped.length} skipped`)
   else message.warning(`Nothing moved — ${skipped[0]?.reason ?? 'not allowed'}`)
 }
+
+/*
+ * The keys anyone tries first. Deliberately inert while a dialog, the viewer or
+ * the search overlay is open: Escape belongs to whatever is on top, and Delete
+ * over a modal is not a request to throw files away.
+ */
+useDriveShortcuts({
+  enabled: () =>
+    !showMove.value &&
+    !showNewFolder.value &&
+    !showShare.value &&
+    !showDetails.value &&
+    viewerIndex.value === null &&
+    !renaming.value,
+  selectAll: () => selection.selectAll(),
+  clearSelection: () => selection.clear(),
+  trash: () => {
+    if (canModifySelection.value) confirmDelete()
+  },
+  rename: () => {
+    if (canModifySelection.value && selection.count.value === 1) startRename()
+  },
+  open: () => {
+    const id = selection.only.value
+    if (!id) return
+    if (data.value?.folders.some((f: any) => f.id === id)) openFolder(id)
+    else openFile(id)
+  },
+  cut: () => {
+    if (canModifySelection.value) cutSelection()
+  },
+  paste: () => void pasteSelection(),
+})
 
 // ── new folder ──────────────────────────────────────────────────────────────
 const showNewFolder = ref(false)

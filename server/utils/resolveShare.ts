@@ -46,7 +46,9 @@ export async function resolveShare(event: H3Event, token: string): Promise<Resol
 
   const { data: share } = await adminDb(event)
     .from('folder_shares')
-    .select('id, folder_id, file_id, created_by, permission, expires_at, revoked_at, password_hash')
+    .select(
+      'id, folder_id, file_id, created_by, permission, expires_at, revoked_at, password_hash, last_accessed_at',
+    )
     .eq('token', token)
     .eq('audience', 'public')
     .maybeSingle()
@@ -87,6 +89,27 @@ export async function resolveShare(event: H3Event, token: string): Promise<Resol
       .is('deleted_at', null)
       .maybeSingle()
     if (!folder) throw createError({ statusCode: 404, message: 'Link not found' })
+  }
+
+  /*
+   * "Has anyone opened this?" — the first thing anyone asks after sending a
+   * link, and `last_accessed_at` sat unwritten from the start.
+   *
+   * Throttled, because this function runs on *every* request through a link: the
+   * listing, each thumbnail, each download. Writing per request would be an
+   * UPDATE per image, for an answer nobody needs to the minute.
+   *
+   * Fire-and-forget: a link must still open if the bookkeeping fails.
+   */
+  const lastSeen = share.last_accessed_at ? Date.parse(share.last_accessed_at) : 0
+  if (Date.now() - lastSeen > 5 * 60_000) {
+    void adminDb(event)
+      .from('folder_shares')
+      .update({ last_accessed_at: new Date().toISOString() })
+      .eq('id', share.id)
+      .then(({ error }) => {
+        if (error) console.warn('[share] could not record access', error.message)
+      })
   }
 
   return {

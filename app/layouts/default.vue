@@ -40,6 +40,7 @@ const menuItems = computed(() => [
   ...(isAdmin.value
     ? [{ label: 'My Drive', run: () => navigateTo('/drive') }]
     : [{ label: 'Shared with me', run: () => navigateTo('/shared') }]),
+  { label: 'Photos', run: () => navigateTo('/photos') },
   { label: 'Search', run: () => search.show() },
   ...(isAdmin.value ? [{ label: 'Admin', run: () => navigateTo('/admin') }] : []),
   { label: 'Trash', run: () => navigateTo('/trash') },
@@ -95,6 +96,26 @@ const searchShortcut = computed(() => {
               </NButton>
             </template>
             {{ isAdmin ? 'My Drive' : 'Shared with me' }}
+          </NTooltip>
+
+          <NTooltip :delay="400">
+            <template #trigger>
+              <NButton quaternary size="small" aria-label="Photos" @click="navigateTo('/photos')">
+                <svg
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M2 4.5A1.5 1.5 0 0 1 3.5 3h9A1.5 1.5 0 0 1 14 4.5v7A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5zm1.5 0v5.19l2.4-2.4 2.6 2.6 1.9-1.9 2.1 2.1V4.5z"
+                  />
+                  <circle cx="5.75" cy="6.25" r="1" />
+                </svg>
+              </NButton>
+            </template>
+            Photos
           </NTooltip>
 
           <NTooltip :delay="400">

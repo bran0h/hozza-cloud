@@ -1,7 +1,9 @@
 import { z } from 'zod'
 
 const Body = z.object({
-  task: z.enum(['purge-trash', 'sweep-uploads', 'backfill-previews', 'both']).default('both'),
+  task: z
+    .enum(['purge-trash', 'sweep-uploads', 'backfill-previews', 'backfill-dates', 'both'])
+    .default('both'),
   dryRun: z.boolean().default(false),
 })
 
@@ -33,7 +35,12 @@ export default defineEventHandler(async (event) => {
           dryRun: String(getQuery(event).dryRun ?? '') === 'true',
         })
       : await parseBody(event, Body)
-  const run = { purgeTrash: null as any, sweepUploads: null as any, previews: null as any }
+  const run = {
+    purgeTrash: null as any,
+    sweepUploads: null as any,
+    previews: null as any,
+    dates: null as any,
+  }
 
   if (body.task === 'purge-trash' || body.task === 'both') {
     run.purgeTrash = await purgeTrash(event, { dryRun: body.dryRun })
@@ -48,6 +55,11 @@ export default defineEventHandler(async (event) => {
   if (body.task === 'backfill-previews' || body.task === 'both') {
     run.previews = await backfillPreviews(event, { dryRun: body.dryRun })
   }
+  // Photographs that predate the timeline, and HEICs whose metadata the browser
+  // cannot read.
+  if (body.task === 'backfill-dates' || body.task === 'both') {
+    run.dates = await backfillTakenAt(event, { dryRun: body.dryRun })
+  }
 
   if (!body.dryRun) {
     await audit(event, 'maintenance.run', 'system', undefined, {
@@ -56,6 +68,7 @@ export default defineEventHandler(async (event) => {
       purged: run.purgeTrash?.removed ?? 0,
       swept: run.sweepUploads?.removed ?? 0,
       previews: run.previews?.removed ?? 0,
+      dated: run.dates?.removed ?? 0,
     })
   }
 
@@ -67,6 +80,11 @@ export default defineEventHandler(async (event) => {
   return {
     ...run,
     dryRun: body.dryRun,
-    hasMore: Boolean(run.purgeTrash?.hasMore || run.sweepUploads?.hasMore || run.previews?.hasMore),
+    hasMore: Boolean(
+      run.purgeTrash?.hasMore ||
+      run.sweepUploads?.hasMore ||
+      run.previews?.hasMore ||
+      run.dates?.hasMore,
+    ),
   }
 })

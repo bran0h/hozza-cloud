@@ -2424,6 +2424,100 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── photo timeline ──────────────────────────────────────────────────────────
+{
+  const mk = async (name, mime = 'image/png') => {
+    const up = await api(`/api/folders/${photosId}/uploads`, {
+      method: 'POST',
+      body: JSON.stringify({ name, sizeBytes: png.length, mimeType: mime }),
+    })
+    await markReady(up.body?.fileId, png.length)
+    return up.body?.fileId
+  }
+
+  const old = await mk('holiday-2019.png')
+  const recent = await mk('yesterday.png')
+  const doc = await mk('notes.txt', 'text/plain')
+
+  // A photo whose EXIF says 2019, uploaded today: the timeline must place it in
+  // 2019, which is the whole reason taken_at exists.
+  await sql.query(`update public.files set taken_at = '2019-07-04T18:30:00Z' where id = $1`, [old])
+
+  r = await api('/api/photos')
+  const ids = (r.body?.photos ?? []).map((p) => p.id)
+  check('the timeline lists pictures', ids.includes(recent), 'present')
+  check(
+    'a file that is not a picture is left out',
+    !ids.includes(doc),
+    'a timeline of spreadsheets is a file list',
+  )
+
+  const dated = (r.body?.photos ?? []).find((p) => p.id === old)
+  check(
+    'a photo is dated by when it was taken, not uploaded',
+    dated?.at?.startsWith('2019-07-04'),
+    String(dated?.at),
+  )
+  check('and says the date is a real one', dated?.dated === true, String(dated?.dated))
+
+  const undatedRow = (r.body?.photos ?? []).find((p) => p.id === recent)
+  check(
+    'one without EXIF falls back to its upload date',
+    undatedRow?.dated === false && Boolean(undatedRow?.at),
+    `dated=${undatedRow?.dated}`,
+  )
+  check(
+    'and the recent upload sorts above the 2019 photo',
+    ids.indexOf(recent) < ids.indexOf(old),
+    'newest first',
+  )
+
+  /*
+   * The cursor has to move past rows with no taken_at as well, or they repeat on
+   * every page — PostgREST cannot filter on the coalesce the order uses.
+   */
+  r = await api('/api/photos?limit=1')
+  const firstId = r.body?.photos?.[0]?.id
+  const cursor = r.body?.nextBefore
+  check('a full page offers a cursor', Boolean(cursor), String(cursor))
+
+  if (cursor) {
+    const next = await api(`/api/photos?limit=1&before=${encodeURIComponent(cursor)}`)
+    check(
+      'and the next page does not repeat the last row',
+      next.body?.photos?.[0]?.id !== firstId,
+      `${next.body?.photos?.[0]?.id} vs ${firstId}`,
+    )
+  }
+
+  const friendPhotos = await asFriend('/api/photos')
+  check(
+    "another account sees none of the caller's pictures",
+    !(friendPhotos.body?.photos ?? []).some((p) => ids.includes(p.id)),
+    'own files only',
+  )
+
+  const anonPhotos = await fetch(`${BASE}/api/photos`, { redirect: 'manual' })
+  check(
+    'and the timeline needs a session',
+    anonPhotos.status === 401 || anonPhotos.status === 302,
+    `HTTP ${anonPhotos.status}`,
+  )
+
+  // The date backfill runs as its own maintenance task.
+  r = await api('/api/admin/maintenance', {
+    method: 'POST',
+    body: JSON.stringify({ task: 'backfill-dates', dryRun: true }),
+  })
+  check(
+    'the date backfill is a task of its own',
+    r.status === 200 && r.body?.dates?.dryRun === true,
+    `HTTP ${r.status} ${JSON.stringify(r.body?.dates)}`,
+  )
+
+  await sql.query('delete from public.files where id = any($1)', [[old, recent, doc]])
+}
+
 // ── duplicates ──────────────────────────────────────────────────────────────
 /*
  * Two rows with the same checksum and size are the same bytes. The checksum is

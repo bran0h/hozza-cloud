@@ -1088,10 +1088,26 @@ Two live bugs came from this:
 - `[&_.n-tabs-nav]:hidden` to hide a one-tab strip — `.n-tabs-nav { display: flex }`
   won, so the tab stayed visible.
 
+Then twice more in the mobile header:
+
+- `class="hidden max-[720px]:inline-flex"` on an `NButton` and
+  `max-[720px]:hidden` on an `NSpace` — `.n-button` declares `display:
+inline-flex` unlayered and `NSpace` sets `display` as an **inline style**, so
+  neither toggle hid anything and the hamburger sat beside the full row of
+  desktop icons.
+- `justify-start` on a drawer `NButton` — `.n-button` centres its own content,
+  so every item stayed centred.
+
+And `NSpace justify="space-between"` wraps each child in an item of its own, so a
+`display: none` child still holds a slot: the hamburger landed mid-row instead of
+against the edge. A plain flex row collapses hidden children properly.
+
 **Rule: layout goes on a plain wrapper element, never on an `<N*>` root.** Where
-the component declares nothing (`max-width` on a card, `w-full` on `NSpace`)
-utilities still work. `test/unit/naive-layout.test.ts` enforces the positioning
-and `NCard` width cases.
+the component declares nothing (`max-width` on a card, `block` on `NText`)
+utilities still work. `test/unit/naive-layout.test.ts` enforces it for
+positioning, `NCard` width, text colour, and — for the components verified to
+declare `display` themselves (`NButton`, `NSpace`, `NCard`, `NInputGroup`,
+`NButtonGroup`) — display and justify utilities too.
 
 ### 8.4c What a visitor may remove
 
@@ -1595,6 +1611,40 @@ Load-bearing details:
 - **`/api/icons` needs no session.** The rule set is a public map of file types
   to decorative SVGs, and requiring one meant every anonymous `/s/:token`
   visitor fell back to the generic icon for every file.
+
+## 15c. Admins browsing an account
+
+`folder_permission()` already resolves an admin to `'owner'` on **every** folder
+(§5.5), so browsing someone's drive is not a new privilege — the root folder id
+was simply undiscoverable. The Users tab now carries it and links to `/drive/:id`.
+
+Because the capability was always there, two things make it honest:
+
+- **The listing writes an `admin.browse` audit row** whenever the caller is
+  `owner` on a folder they do not own. Reading someone's private files is
+  exactly what a trail is for.
+- **The page says whose drive it is.** `folder.belongsTo` is set only in that
+  case, and drives a banner — otherwise an admin renames a stranger's files
+  believing they are in their own drive. The first breadcrumb follows suit: it
+  used to link to `/drive` unconditionally, which threw an admin three folders
+  deep back into their own drive with no way back to the account.
+
+Non-admins have no personal root at all, so `root_folder_id` is null for them
+and the Users tab says "no drive" rather than offering a dead link.
+
+## 15d. Loading feedback
+
+- **No progress bar.** The skeleton in the content area already reports the
+  wait; a second indicator across the top made every folder click read as a full
+  page load.
+- **Nothing dims.** The toolbar and breadcrumb stay solid — only the grid is
+  replaced by a skeleton, and only on a first load.
+- **The breadcrumb survives navigation.** The listing is cached per folder, so
+  `data` is null for the whole first render after a click and a trail built from
+  it collapsed to "My Drive" every time. `useFolderTrail()` remembers the name
+  and parent of every folder each listing mentions — the folder, its ancestors
+  and its children — which is exactly enough to draw the trail for wherever the
+  user can click next. It returns null rather than half a trail.
 
 ## 16. Open decisions
 

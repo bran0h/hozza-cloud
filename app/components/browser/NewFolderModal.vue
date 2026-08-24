@@ -174,7 +174,7 @@ async function copyLink() {
         </NTabPane>
 
         <NTabPane name="invite" tab="Share by invite">
-          <NSpace vertical size="large" class="block pt-3.5">
+          <NSpace vertical size="large" class="pt-3.5">
             <ShareEmailInvites ref="emailInvites" v-model="emails" />
             <div v-if="emails.length">
               <NText depth="3" class="mb-2 block text-xs"> They can </NText>

@@ -92,6 +92,36 @@ describe('tailwind against naive-ui', () => {
     expect(offenders(/(?:^|[\s:])(fixed|absolute|sticky)(?:\s|$)/)).toEqual([])
   })
 
+  /*
+   * Verified against naive-ui 2.45: these declare `display` themselves —
+   * NSpace as an inline style, which beats even unlayered CSS. Components that
+   * declare nothing (NText, NTooltip) take utilities fine, so flagging them
+   * would only force pointless wrappers.
+   */
+  const DECLARES_DISPLAY = ['NButton', 'NSpace', 'NCard', 'NInputGroup', 'NButtonGroup']
+
+  it('never shows or hides a naive-ui component with a display utility', () => {
+    /*
+     * The third time this trap bit. `.n-button { display: inline-flex }` and
+     * `.n-space { display: flex }` are unlayered, so `hidden` — a layered
+     * utility — loses and hides nothing: the mobile hamburger and the full row
+     * of desktop icons were on screen at the same time.
+     *
+     * Responsive variants included: `max-[720px]:hidden` fails the same way.
+     */
+    expect(
+      offenders(/(?:^|[\s:])(hidden|block|inline-flex|flex|grid)(?:\s|$)/, DECLARES_DISPLAY),
+    ).toEqual([])
+  })
+
+  it("never aligns a naive-ui component's content with a justify utility", () => {
+    // `.n-button { justify-content: center }` wins, so drawer items stayed
+    // centred however they were asked to align.
+    expect(
+      offenders(/(?:^|[\s:])justify-(start|end|between|center)(?:\s|$)/, DECLARES_DISPLAY),
+    ).toEqual([])
+  })
+
   it('never recolours a naive-ui component with a text-colour utility', () => {
     /*
      * `.n-button { color: var(--n-text-color) }` and friends are unlayered, so

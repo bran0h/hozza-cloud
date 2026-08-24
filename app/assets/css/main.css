@@ -115,6 +115,18 @@
   }
 
   /*
+   * A folder under a drag that it would accept. Stronger than selection, since
+   * it answers "will this land here?" while the pointer is still moving.
+   */
+  .browser-card.is-drop-target,
+  .browser-row.is-drop-target {
+    @apply border-brand;
+
+    background: rgb(59 130 246 / 14%);
+    box-shadow: inset 0 0 0 2px var(--color-brand);
+  }
+
+  /*
    * auto-fill + minmax rather than fixed breakpoints: the column count follows
    * the available width continuously, so it stays right inside a narrowed
    * window and not only at the sizes we guessed.

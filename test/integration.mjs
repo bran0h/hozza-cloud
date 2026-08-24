@@ -442,6 +442,158 @@ check(
   )
 }
 
+// ── move ────────────────────────────────────────────────────────────────────
+{
+  // A little tree to move things around in.
+  const mk = async (parentId, name) => {
+    const res = await api('/api/folders', {
+      method: 'POST',
+      body: JSON.stringify({ parentId, name }),
+    })
+    return res.body?.id
+  }
+
+  const outer = await mk(rootId, 'MoveOuter')
+  const inner = await mk(outer, 'MoveInner')
+  const other = await mk(rootId, 'MoveOther')
+
+  const fileId = await api(`/api/folders/${outer}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'movable.png', sizeBytes: png.length, mimeType: 'image/png' }),
+  }).then((r) => r.body?.fileId)
+  await markReady(fileId, png.length)
+
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({ fileIds: [fileId], targetFolderId: other }),
+  })
+  check('a file can be moved to another folder', r.body?.moved === 1, JSON.stringify(r.body))
+
+  r = await api(`/api/folders/${other}`)
+  check(
+    'and it is listed in the destination',
+    r.body?.files?.some((f) => f.id === fileId),
+    'present',
+  )
+
+  r = await api(`/api/folders/${outer}`)
+  check('and gone from where it was', !r.body?.files?.some((f) => f.id === fileId), 'gone')
+
+  /*
+   * The cycle guard. `ancestor_ids` is maintained by a trigger that walks the
+   * parent chain, so a folder inside its own subtree makes that walk never
+   * terminate — and every query built on the chain is wrong from then on.
+   */
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({ folderIds: [outer], targetFolderId: inner }),
+  })
+  check(
+    'a folder cannot be moved into its own subfolder',
+    r.body?.moved === 0 && r.body?.skipped?.length === 1,
+    JSON.stringify(r.body),
+  )
+
+  r = await api(`/api/folders/${inner}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ parentId: outer }),
+  })
+  check('the single-item move refuses the same thing', r.status === 400, `HTTP ${r.status}`)
+
+  // Belt and braces: the trigger's chain is still sane after those attempts.
+  const chain = await sql.query('select ancestor_ids from public.folders where id = $1', [inner])
+  check(
+    'the ancestor chain survived the attempt',
+    (chain.rows[0]?.ancestor_ids ?? []).includes(outer),
+    JSON.stringify(chain.rows[0]?.ancestor_ids),
+  )
+
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({ folderIds: [rootId], targetFolderId: other }),
+  })
+  check(
+    'a drive root cannot be moved',
+    r.body?.moved === 0 && /root/.test(r.body?.skipped?.[0]?.reason ?? ''),
+    JSON.stringify(r.body?.skipped),
+  )
+
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({ folderIds: [inner], targetFolderId: inner }),
+  })
+  check('a folder cannot be moved into itself', r.body?.moved === 0, JSON.stringify(r.body))
+
+  // A name already taken in the destination: the folder is skipped, the file is
+  // renamed — two folders of one name cannot coexist, but "photo (2).png" is
+  // what every file manager does.
+  const clash = await mk(other, 'MoveInner')
+  void clash
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({ folderIds: [inner], targetFolderId: other }),
+  })
+  check(
+    'a colliding folder name is skipped, with a reason',
+    r.body?.moved === 0 && /already there|name/.test(r.body?.skipped?.[0]?.reason ?? ''),
+    JSON.stringify(r.body?.skipped),
+  )
+
+  const dupe = await api(`/api/folders/${other}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'movable.png', sizeBytes: png.length, mimeType: 'image/png' }),
+  })
+  void dupe
+  const second = await api(`/api/folders/${outer}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'movable.png', sizeBytes: png.length, mimeType: 'image/png' }),
+  }).then((x) => x.body?.fileId)
+  await markReady(second, png.length)
+
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({ fileIds: [second], targetFolderId: other }),
+  })
+  check(
+    'a colliding file is renamed rather than skipped',
+    r.body?.moved === 1,
+    JSON.stringify(r.body),
+  )
+
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({ fileIds: [], folderIds: [], targetFolderId: other }),
+  })
+  check('an empty move is rejected', r.status === 400, `HTTP ${r.status}`)
+
+  const anonMove = await fetch(`${BASE}/api/items/move`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ fileIds: [fileId], targetFolderId: other }),
+    redirect: 'manual',
+  })
+  check(
+    'moving needs a session',
+    anonMove.status === 401 || anonMove.status === 302,
+    `HTTP ${anonMove.status}`,
+  )
+
+  r = await api('/api/items/move', {
+    method: 'POST',
+    body: JSON.stringify({
+      fileIds: [fileId],
+      targetFolderId: '00000000-0000-0000-0000-000000000000',
+    }),
+  })
+  check('an unknown destination is refused', r.status === 404, `HTTP ${r.status}`)
+
+  // Tidy up, so a re-run starts clean.
+  await api('/api/items/delete', {
+    method: 'POST',
+    body: JSON.stringify({ folderIds: [outer, other], fileIds: [] }),
+  })
+}
+
 // ── search ──────────────────────────────────────────────────────────────────
 {
   r = await api('/api/search?q=Photos')

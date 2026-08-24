@@ -18,7 +18,13 @@ const props = defineProps<{
   thumbSrc?: string
 }>()
 
-const emit = defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
+const emit = defineEmits<{
+  open: []
+  select: [MouseEvent]
+  contextmenu: [MouseEvent]
+  dragstart: [DragEvent]
+  dragend: []
+}>()
 
 const { resolve } = useIcons()
 
@@ -37,9 +43,12 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
   <div
     data-browser-item
     class="browser-card"
+    draggable="true"
     :class="{ 'is-selected': selected, 'opacity-60': isPending }"
     role="button"
     tabindex="0"
+    @dragstart="emit('dragstart', $event)"
+    @dragend="emit('dragend')"
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
     @contextmenu.prevent.stop="emit('contextmenu', $event)"

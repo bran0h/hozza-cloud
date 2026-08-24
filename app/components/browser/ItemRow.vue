@@ -20,7 +20,41 @@ const props = defineProps<{
   selected?: boolean
 }>()
 
-const emit = defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
+const emit = defineEmits<{
+  open: []
+  select: [MouseEvent]
+  contextmenu: [MouseEvent]
+  dragstart: [DragEvent]
+  dragend: []
+  drop: [DragEvent]
+}>()
+
+const drag = useItemDrag()
+
+const over = ref(false)
+// Files are not destinations; only a folder row can receive a drop.
+const accepts = computed(() => props.kind === 'folder' && drag.canDropInto(props.item.id))
+
+function onDragOver(e: DragEvent) {
+  if (!isInternalDrag(e) || !accepts.value) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  over.value = true
+}
+
+function onDragEnd() {
+  over.value = false
+  emit('dragend')
+}
+
+function onDrop(e: DragEvent) {
+  over.value = false
+  if (!isInternalDrag(e) || !accepts.value) return
+  // Or the page's upload handler treats it as files from the desktop.
+  e.preventDefault()
+  e.stopPropagation()
+  emit('drop', e)
+}
 
 const { resolve } = useIcons()
 const failed = ref(false)
@@ -54,9 +88,15 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
   <div
     data-browser-item
     class="browser-row"
-    :class="{ 'is-selected': selected, 'opacity-60': isPending }"
+    :class="{ 'is-selected': selected, 'opacity-60': isPending, 'is-drop-target': over }"
     role="button"
     tabindex="0"
+    draggable="true"
+    @dragstart="emit('dragstart', $event)"
+    @dragend="onDragEnd"
+    @dragover="onDragOver"
+    @dragleave="over = false"
+    @drop="onDrop"
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
     @keydown.enter="$emit('open')"

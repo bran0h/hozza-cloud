@@ -36,9 +36,13 @@ export default defineEventHandler(async (event) => {
     if (body.parentId === null) {
       throw createError({ statusCode: 400, message: 'A folder must have a parent' })
     }
-    if (body.parentId === folderId) {
-      throw createError({ statusCode: 400, message: 'A folder cannot contain itself' })
-    }
+    /*
+     * Self *and* descendants: `ancestor_ids` is maintained by a trigger that
+     * walks the parent chain, and a folder inside its own subtree makes that
+     * walk never terminate.
+     */
+    await assertMoveIsAcyclic(event, folderId, body.parentId)
+
     // You must be able to write the destination, not merely read it.
     const destPerm = await folderPermission(event, body.parentId)
     if (destPerm !== 'owner' && destPerm !== 'upload') {

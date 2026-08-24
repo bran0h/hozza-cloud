@@ -967,6 +967,10 @@ function confirmDelete() {
   align-items: center;
   gap: 4px;
   min-width: 0;
+  /* One line, like the cells below it — a wrapped header shifts every row. */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   margin: -2px -4px;
   padding: 2px 4px;
   font: inherit;

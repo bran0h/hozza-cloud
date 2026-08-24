@@ -595,6 +595,37 @@ check(
   }
 }
 
+/*
+ * A hard reload of an admin page must render it, not 404.
+ *
+ * The guard runs during SSR, where a bare $fetch carries none of the caller's
+ * cookies — /api/me answered 401, the middleware read "no profile", and threw a
+ * 404 at an actual admin. Only a real HTML request catches this: every API call
+ * above passes the cookie explicitly.
+ */
+{
+  const htmlHeaders = { Accept: 'text/html,application/xhtml+xml', cookie }
+  for (const path of ['/admin', '/admin/settings', '/admin/icons', '/admin/audit']) {
+    const page = await fetch(BASE + path, { headers: htmlHeaders, redirect: 'manual' })
+    const body = await page.text()
+    check(
+      `${path} renders on a hard reload`,
+      page.status === 200 && !/Nothing here/.test(body),
+      `HTTP ${page.status}${/Nothing here/.test(body) ? ' — rendered the 404 page' : ''}`,
+    )
+  }
+
+  const asStranger = await fetch(`${BASE}/admin`, {
+    headers: { Accept: 'text/html' },
+    redirect: 'manual',
+  })
+  check(
+    'and a visitor without a session never sees it',
+    asStranger.status === 302 || asStranger.status === 404,
+    `HTTP ${asStranger.status}`,
+  )
+}
+
 // ── favicons ────────────────────────────────────────────────────────────────
 // Every path here is written by hand in two places (nuxt.config head and the
 // manifest), and a wrong one fails silently as a missing icon nobody reports.

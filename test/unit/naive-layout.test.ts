@@ -40,6 +40,29 @@ function offenders(pattern: RegExp, onlyTags?: string[]) {
   return found
 }
 
+/**
+ * Two list-layout regressions that cost row alignment on narrow screens, both
+ * invisible to typecheck and to any test that does not measure pixels.
+ */
+describe('list layout', () => {
+  it('defines the .cell class it puts on every list cell', () => {
+    // It was a class with no rule behind it, so cells wrapped whenever their
+    // content did not fit and that row grew taller than its neighbours.
+    const row = files.find((f) => f.rel.endsWith('browser/ItemRow.vue'))!.src
+    expect(row).toMatch(/\.cell\s*\{[^}]*white-space:\s*nowrap/)
+  })
+
+  it('gives every NDataTable a scroll-x', () => {
+    // Without it the table is 100% wide and naive-ui squeezes every column to
+    // fit, ignoring the declared widths exactly when they matter most.
+    const missing = files
+      .filter(({ src }) => src.includes('<NDataTable'))
+      .filter(({ src }) => !/:scroll-x=/.test(src))
+      .map(({ rel }) => rel)
+    expect(missing, 'NDataTable without :scroll-x collapses on mobile').toEqual([])
+  })
+})
+
 describe('tailwind against naive-ui', () => {
   it('reads the component templates', () => {
     expect(files.length).toBeGreaterThan(10)

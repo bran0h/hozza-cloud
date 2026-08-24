@@ -18,9 +18,41 @@
  * defined, so a bare `var(--n-color)` would resolve to nothing.
  */
 @theme {
-  --color-surface: var(--n-color, #fff);
-  --color-line: var(--n-border-color, rgb(128 128 128 / 20%));
+  --color-surface: var(--n-color, var(--surface-fallback));
+  --color-line: var(--n-border-color, var(--line-fallback));
+  --color-ink: var(--n-text-color, var(--ink-fallback));
   --color-brand: #3b82f6;
+}
+
+/*
+ * The fallbacks have to follow the theme, not just be light.
+ *
+ * `--n-*` is only defined *inside* a naive-ui component, so anything teleported
+ * to <body> — the search overlay, the file viewer — got the bare fallback. A
+ * flat `#fff` there meant a white panel under light text in dark mode: the file
+ * names were invisible.
+ */
+:root {
+  --surface-fallback: #fff;
+  --line-fallback: rgb(0 0 0 / 12%);
+  --ink-fallback: #1f2225;
+
+  /*
+   * Follows the app's own theme, not the operating system's.
+   *
+   * `color-scheme: light dark` hands the UA default text colour to the OS
+   * setting, while the panels above follow the `color-mode` cookie. A dark OS
+   * with the app in light mode then paints white text on a white surface — the
+   * search results were unreadable for exactly that combination.
+   */
+  color-scheme: light;
+}
+:root.dark {
+  --surface-fallback: #18181c;
+  --line-fallback: rgb(255 255 255 / 15%);
+  --ink-fallback: rgb(255 255 255 / 82%);
+
+  color-scheme: dark;
 }
 
 @layer base {
@@ -41,8 +73,14 @@
       sans-serif;
   }
 
-  :root {
-    color-scheme: light dark;
+  /*
+   * Anything teleported to <body> sits outside every naive-ui component, so it
+   * inherits from here rather than from the theme provider. Without an explicit
+   * colour it fell back to the UA default.
+   */
+  body {
+    color: var(--ink-fallback);
+    background: var(--surface-fallback);
   }
 }
 

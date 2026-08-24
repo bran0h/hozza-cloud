@@ -1508,13 +1508,59 @@ persistent process.
 | **1 — Schema** ✅     | All migrations from §10.7, RLS policies, seeders, `db:types`, RLS test suite                                                                           | both admin emails get `role = 'admin'` on first login; RLS tests green |
 | **2 — Storage** ✅    | R2 client, CORS, presign init/complete, upload queue store, download redirect                                                                          | a file can be uploaded and downloaded again                            |
 | **3 — Browser** ◐     | Folder CRUD, breadcrumbs, grid/list views, drag-drop upload, rename/move/delete ✅ — trash ✗ (soft delete works; nothing to view or restore from)      | usable as a personal drive                                             |
-| **4 — Previews** ◐    | Client thumbnail generation, grid thumbnails ✅ — in-app viewer ✗ (opening a file hands it to the browser in a new tab)                                | grid shows real thumbnails; detail loads originals                     |
+| **4 — Previews** ✅   | Client thumbnail generation, grid thumbnails, in-app viewer (image/video/audio/pdf/text, arrow-key navigation)                                         | grid shows real thumbnails; detail loads originals                     |
 | **5 — Icons** ✅      | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/icons` with upload + sanitize ✅                                                                   | unknown types show the right icon; admin can replace one               |
 | **6 — Sharing** ✅    | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement                                            | a public upload link works for a logged-out visitor                    |
 | **7 — Admin** ✅      | Users + roles, quotas, settings, audit log, file icons                                                                                                 | admins can promote a user and see the audit trail                      |
-| **8 — Polish** ◐      | bulk ops, mobile layout ✅ — multipart >100 MB ✗, server-side preview fallback ✗, search ✗, share emails ✗, scheduled purge/sweep tasks ✗              | —                                                                      |
+| **8 — Polish** ◐      | bulk ops, mobile layout, share emails, scheduled purge/sweep, name search ✅ — multipart >100 MB ✗, server-side preview fallback ✗                     | —                                                                      |
 
 ---
+
+## 14b. In-app viewer and search
+
+**Viewer** (`app/components/viewer/FileViewer.vue`). One component, used by the
+drive, the share view and the search results; only the URL base differs, passed
+in as `srcFor`.
+
+- `viewerKindFor(mime)` in `shared/constants.ts` decides the element. It is
+  deliberately narrower than "what the browser might manage": `image/tiff` is an
+  image by MIME and a broken-image icon in practice, and **SVG is never inlined**
+  — the sanitizer exists for icons we control, not for user uploads.
+- **`viewerKindFor` and `INLINE_SAFE_MIME` must agree.** `.mov` was viewable but
+  absent from the inline set, so `/url` answered `Content-Disposition:
+attachment` and the `<video>` element downloaded the file instead of streaming
+  it. Nothing errored; it just did not play. A test now asserts every viewable
+  type is inline-safe.
+- Container formats are a guess (a `.mov` of H.264 plays in Chrome and Safari,
+  often not in Firefox), so an `error` on the element falls back to the download
+  card rather than leaving a black rectangle.
+- A plain overlay, not `NModal`, and plain buttons, not `NButton`: layout and
+  colour utilities on a naive-ui root lose to its unlayered CSS (§8.4b) — which
+  is exactly how Close and Download first shipped grey-on-black.
+
+**Search** (`GET /api/search`). Names only, files and folders, shown in an
+overlay (⌘K, or Ctrl+K off a Mac) rather than a page — the results are a way to
+get somewhere, not a destination, and an overlay keeps the drive behind it.
+Folder hits navigate; file hits open in the viewer on top of the overlay, so
+closing it returns to the results.
+
+- Runs through the **RLS client**. "What can this person see?" is already
+  defined once in the policies; a search endpoint with its own joins would be a
+  second definition free to drift, and a drift shows up as someone else's files
+  in your results.
+- The parent-folder name shown as _"in X"_ is also fetched through RLS, not the
+  admin client — someone with a share on a subfolder must not learn the name of
+  the folder above it (§8.5's rule, same reasoning as breadcrumbs).
+- `%` and `_` in the query are escaped. Unescaped, a search for `%` returns the
+  entire drive.
+- A late reply cannot overwrite a newer one: each request records the query it
+  belongs to and drops itself if the term has moved on.
+
+**`--n-*` variables only exist inside a naive-ui component.** Anything
+teleported to `<body>` — the overlay, the viewer — falls back to the plain
+value, and `--color-surface`'s fallback was a flat `#fff`: a white panel under
+light text in dark mode, with the file names invisible. The fallbacks are now
+themed at `:root` / `:root.dark`.
 
 ## 15b. Admin panel (Phase 7)
 

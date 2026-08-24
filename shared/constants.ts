@@ -25,6 +25,17 @@ export const INLINE_SAFE_MIME = new Set([
   'image/avif',
   'video/mp4',
   'video/webm',
+  /*
+   * .mov — already thumbnailable, so the browser was decoding it while the
+   * download header stopped it playing. Without this the URL endpoint answers
+   * `Content-Disposition: attachment` and a <video> element gets a download
+   * instead of a stream, which is why .mov looked unsupported.
+   *
+   * Inline-safe is about execution, not about codecs: QuickTime is a media
+   * container, it runs nothing.
+   */
+  'video/quicktime',
+  'video/ogg',
   'audio/mpeg',
   'audio/ogg',
   'audio/wav',
@@ -76,3 +87,36 @@ export function isInlineSafe(mime: string): boolean {
 }
 
 export const MAX_FILE_NAME_LENGTH = 255
+
+/**
+ * How a file should be shown in the in-app viewer.
+ *
+ * Derived from the MIME type we resolved at upload (never the extension alone),
+ * and deliberately narrower than "what the browser might manage": anything not
+ * on this list is offered as a download instead of handed to an <iframe> and
+ * hoped for. `isInlineSafe` is the security gate — this is the display choice.
+ */
+export type ViewerKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none'
+
+export function viewerKindFor(mime: string): ViewerKind {
+  const m = (mime || '').toLowerCase()
+
+  // Only what the browser decodes natively. A TIFF is an image by MIME and a
+  // broken image icon in practice.
+  if (['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'].includes(m))
+    return 'image'
+  // SVG is an image the browser will happily execute, so it is never inlined
+  // here — the sanitizer exists for icons we control, not for user uploads.
+  /*
+   * QuickTime is a container: Chrome and Safari play the H.264 that is almost
+   * always inside one, Firefox often does not. Worth offering rather than
+   * refusing — the viewer falls back to a download if the element reports it
+   * cannot decode, so the failure mode is a button rather than a black box.
+   */
+  if (['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'].includes(m)) return 'video'
+  if (['audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/mp4', 'audio/flac'].includes(m))
+    return 'audio'
+  if (m === 'application/pdf') return 'pdf'
+  if (m === 'text/plain') return 'text'
+  return 'none'
+}

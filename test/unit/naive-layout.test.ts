@@ -92,8 +92,51 @@ describe('tailwind against naive-ui', () => {
     expect(offenders(/(?:^|[\s:])(fixed|absolute|sticky)(?:\s|$)/)).toEqual([])
   })
 
+  it('never recolours a naive-ui component with a text-colour utility', () => {
+    /*
+     * `.n-button { color: var(--n-text-color) }` and friends are unlayered, so
+     * `text-white` on the root loses and the control keeps naive-ui's colour.
+     * The viewer's Close and Download buttons rendered grey on a dark backdrop
+     * for exactly this reason. Font-size utilities (`text-xs`) are unaffected —
+     * naive-ui sets font-size via a variable those override cleanly.
+     */
+    expect(offenders(/(?:^|[\s:])text-(white|black)(?:\s|$)/)).toEqual([])
+  })
+
   it('never sets the width of an NCard with utilities', () => {
     // `.n-card { width: 100% }` — max-w and margins are fine, w- is not.
     expect(offenders(/(?:^|[\s:])w-(full|\[|\d)/, ['NCard'])).toEqual([])
+  })
+})
+
+/**
+ * A bare `Schema.parse()` throws a ZodError, which Nitro does not recognise as
+ * an HTTPError — so a bad query string surfaces as `500 Server Error` instead of
+ * a 400 the caller can act on. `parseQuery` exists precisely to avoid that, and
+ * /api/search shipped without it.
+ */
+describe('request validation', () => {
+  const SERVER = resolve(__dirname, '../../server')
+  const server = globSync('api/**/*.ts', { cwd: SERVER }).map((rel) => ({
+    rel: `server/${rel}`,
+    src: readFileSync(resolve(SERVER, rel), 'utf8'),
+  }))
+
+  it('reads the endpoints', () => {
+    expect(server.length).toBeGreaterThan(20)
+  })
+
+  it('never parses a query string without mapping the error', () => {
+    const offenders = server
+      .filter(({ src }) => /\.parse\(\s*getQuery\(/.test(src))
+      .map(({ rel }) => rel)
+    expect(offenders, 'use parseQuery(event, Schema) so a bad query is a 400').toEqual([])
+  })
+
+  it('never parses a body without mapping the error', () => {
+    const offenders = server
+      .filter(({ src }) => /\.parse\(\s*await readBody\(/.test(src))
+      .map(({ rel }) => rel)
+    expect(offenders, 'use parseBody(event, Schema) so a bad body is a 400').toEqual([])
   })
 })

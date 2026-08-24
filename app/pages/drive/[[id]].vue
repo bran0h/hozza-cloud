@@ -191,8 +191,32 @@ function openFolder(id: string) {
   navigateTo(`/drive/${id}`)
 }
 
+/*
+ * Opening a file used to hand it to the browser in a new tab, which loses the
+ * folder you were in and shows a bare presigned URL. It opens in place now, and
+ * arrow keys walk the folder's files.
+ */
+const viewerIndex = ref<number | null>(null)
+
+// Only the files the viewer can actually step through: a pending upload has no
+// object behind it yet.
+const viewableFiles = computed(() =>
+  (sortedFiles.value ?? []).filter((f: any) => f.status === 'ready'),
+)
+
 function openFile(id: string) {
-  window.open(`/api/files/${id}/url`, '_blank', 'noopener')
+  const at = viewableFiles.value.findIndex((f: any) => f.id === id)
+  if (at === -1) {
+    // Not viewable (still uploading) — fall back to the old behaviour rather
+    // than opening an empty viewer.
+    window.open(`/api/files/${id}/url`, '_blank', 'noopener')
+    return
+  }
+  viewerIndex.value = at
+}
+
+function fileSrc(file: { id: string }, opts?: { download?: boolean }) {
+  return `/api/files/${file.id}/url${opts?.download ? '?download=1' : ''}`
 }
 
 // ── upload ──────────────────────────────────────────────────────────────────
@@ -933,6 +957,12 @@ function confirmDelete() {
     />
 
     <BrowserUploadQueue />
+
+    <ViewerFileViewer
+      v-model:index="viewerIndex"
+      :files="viewableFiles as any[]"
+      :src-for="fileSrc"
+    />
 
     <AccessLostModal :show="accessLost" />
   </div>

@@ -13,6 +13,7 @@ import {
   useMessage,
 } from 'naive-ui'
 import { MIN_SHARE_PASSWORD } from '~/utils/shareOptions'
+import { formatDateTime } from '~/utils/format'
 
 /**
  * Sharing one file.
@@ -34,6 +35,7 @@ interface FileShare {
   id: string
   token: string | null
   expires_at: string | null
+  last_accessed_at: string | null
   hasPassword: boolean
 }
 
@@ -171,6 +173,15 @@ async function copy() {
             <NInput :value="url" readonly />
             <NButton type="primary" @click="copy"> Copy </NButton>
           </NInputGroup>
+          <!-- Whether the link has actually been used. -->
+          <NText depth="3" class="block text-xs">
+            {{
+              link.last_accessed_at
+                ? `Last opened ${formatDateTime(link.last_accessed_at)}`
+                : 'Not opened yet'
+            }}
+          </NText>
+
           <NAlert v-if="link.hasPassword" type="info" :bordered="false">
             This link asks for a password before showing the file.
           </NAlert>

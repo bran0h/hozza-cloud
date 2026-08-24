@@ -2424,6 +2424,54 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── link activity ───────────────────────────────────────────────────────────
+/*
+ * "Has anyone opened this?" — the column existed from the start and was never
+ * written, so the share dialog had nothing to show.
+ */
+{
+  const live = await api(`/api/folders/${photosId}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({ audience: 'public', permission: 'read' }),
+  })
+  const activityToken = live.body?.token
+
+  r = await api(`/api/folders/${photosId}/shares`)
+  const before = r.body?.find((x) => x.token === activityToken)
+  check(
+    'a new link has never been opened',
+    before?.last_accessed_at === null,
+    String(before?.last_accessed_at),
+  )
+
+  await anon(`/api/share/${activityToken}`)
+
+  r = await api(`/api/folders/${photosId}/shares`)
+  const after = r.body?.find((x) => x.token === activityToken)
+  check(
+    'and opening it is recorded',
+    Boolean(after?.last_accessed_at),
+    String(after?.last_accessed_at),
+  )
+
+  /*
+   * Throttled: resolveShare runs on every request through a link — the listing,
+   * each thumbnail, each download — so a second visit inside the window must not
+   * write again.
+   */
+  const firstSeen = after?.last_accessed_at
+  await anon(`/api/share/${activityToken}`)
+  r = await api(`/api/folders/${photosId}/shares`)
+  const second = r.body?.find((x) => x.token === activityToken)
+  check(
+    'but a second visit within the window does not write again',
+    second?.last_accessed_at === firstSeen,
+    'throttled',
+  )
+
+  await api(`/api/shares/${live.body?.id}`, { method: 'DELETE' })
+}
+
 // ── zipping a selection ─────────────────────────────────────────────────────
 /*
  * The archive needs objects in R2, which this suite never writes — so what is

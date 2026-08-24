@@ -1,3 +1,4 @@
+import { readExifDate } from '~~/shared/exifDate'
 import { generateThumbnail } from '~/utils/thumbnail'
 import type { UploadTicket } from '~~/shared/types'
 
@@ -109,6 +110,24 @@ export function useUploader() {
       // 2. thumbnail first — cheap, and a failure here must not abort the upload
       const thumb = await generateThumbnail(item.file)
 
+      /*
+       * When the photograph was taken, for the timeline.
+       *
+       * Only the head of the file: EXIF sits in the APP1 segment right after the
+       * JPEG marker, so reading 128 KB of a 40 MB photo is enough. HEIC keeps its
+       * metadata in ISO-BMFF boxes that this parser does not read — those are
+       * filled in server-side by the backfill, which has libvips.
+       */
+      let takenAt: string | null = null
+      if (item.file.type.startsWith('image/')) {
+        try {
+          const head = new Uint8Array(await item.file.slice(0, 131_072).arrayBuffer())
+          takenAt = readExifDate(head)?.toISOString() ?? null
+        } catch {
+          // A date is decoration; losing it must not cost the upload.
+        }
+      }
+
       // 3. the bytes, straight to R2 — in one PUT, or in parts for a big file
       patch(item.id, { state: 'uploading' })
 
@@ -150,6 +169,7 @@ export function useUploader() {
           height: thumb.height,
           durationSeconds: thumb.durationSeconds,
           hasPreview,
+          takenAt,
         },
       })
 

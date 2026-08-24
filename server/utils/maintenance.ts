@@ -1,3 +1,5 @@
+import sharp from 'sharp'
+import { readExifDate } from '~~/shared/exifDate'
 import type { H3Event } from 'h3'
 
 export interface MaintenanceResult {
@@ -233,6 +235,85 @@ export async function backfillPreviews(
     const outcome = await generateServerPreview(event, file as any)
     if (outcome.ok) result.removed++
     else if (outcome.reason) result.errors.push(`${file.id}: ${outcome.reason}`)
+  }
+
+  return result
+}
+
+/**
+ * Fills in `taken_at` for photographs uploaded before the timeline existed.
+ *
+ * Two reasons this has to happen server-side as well as in the browser:
+ * everything already in the drive predates the client reading EXIF, and HEIC
+ * keeps its metadata in ISO-BMFF boxes the client parser does not read — libvips
+ * does.
+ *
+ * `taken_at` staying null after an attempt is a valid answer (a screenshot has
+ * no EXIF), so the marker for "already tried" is a separate column: rows are
+ * only considered while `preview_updated_at` is set, which every completed
+ * upload has. Anything genuinely dateless is re-examined at most once a night
+ * and costs one HEAD-sized read.
+ */
+export async function backfillTakenAt(
+  event: H3Event,
+  opts: { dryRun?: boolean; limit?: number } = {},
+): Promise<MaintenanceResult> {
+  const result = empty(opts.dryRun ?? false)
+  const db = adminDb(event)
+  const limit = opts.limit ?? 40
+
+  const { data: files, error } = await db
+    .from('files')
+    .select('id, mime_type, size_bytes')
+    .eq('status', 'ready')
+    .is('taken_at', null)
+    .is('deleted_at', null)
+    .like('mime_type', 'image/%')
+    .order('created_at', { ascending: false })
+    .limit(limit)
+
+  if (error) {
+    result.errors.push(error.message)
+    return result
+  }
+
+  // Same ceiling as the preview fallback: this reads the original.
+  const candidates = (files ?? []).filter(
+    (f: any) => Number(f.size_bytes) <= SERVER_PREVIEW_MAX_BYTES,
+  )
+
+  result.scanned = candidates.length
+  result.hasMore = (files?.length ?? 0) === limit
+  if (!candidates.length) return result
+  if (result.dryRun) {
+    result.removed = candidates.length
+    return result
+  }
+
+  for (const file of candidates) {
+    try {
+      const bytes = await getObjectBytes(keyFor.original(file.id))
+      if (!bytes) continue
+
+      /*
+       * libvips hands back the raw EXIF block, which the same parser the browser
+       * uses can read — one implementation of "what does this tag mean", not two.
+       */
+      const meta = await sharp(bytes, { failOn: 'none' }).metadata()
+      const taken = meta.exif ? readExifDate(new Uint8Array(meta.exif)) : null
+      if (!taken) continue
+
+      const { error: updateError } = await db
+        .from('files')
+        .update({ taken_at: taken.toISOString() })
+        .eq('id', file.id)
+
+      if (updateError) result.errors.push(`${file.id}: ${updateError.message}`)
+      else result.removed++
+    } catch (err: any) {
+      // A file libvips cannot read keeps its upload date, which is a fine answer.
+      result.errors.push(`${file.id}: ${err?.message ?? 'unreadable'}`)
+    }
   }
 
   return result

@@ -180,6 +180,8 @@ export type Database = {
           share_id: string | null
           size_bytes: number
           status: Database["public"]["Enums"]["file_status"]
+          taken_at: string | null
+          timeline_at: string | null
           updated_at: string
           visitor_hash: string | null
           width: number | null
@@ -201,6 +203,8 @@ export type Database = {
           share_id?: string | null
           size_bytes: number
           status?: Database["public"]["Enums"]["file_status"]
+          taken_at?: string | null
+          timeline_at?: string | null
           updated_at?: string
           visitor_hash?: string | null
           width?: number | null
@@ -222,6 +226,8 @@ export type Database = {
           share_id?: string | null
           size_bytes?: number
           status?: Database["public"]["Enums"]["file_status"]
+          taken_at?: string | null
+          timeline_at?: string | null
           updated_at?: string
           visitor_hash?: string | null
           width?: number | null

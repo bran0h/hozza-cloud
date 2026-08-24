@@ -5,6 +5,8 @@ const Body = z.object({
   height: z.number().int().positive().max(100_000).nullish(),
   durationSeconds: z.number().nonnegative().max(86_400).nullish(),
   checksum: z.string().trim().max(128).nullish(),
+  /** When the photograph was taken, read from its EXIF by the client. */
+  takenAt: z.string().datetime().nullish(),
   hasPreview: z.boolean().default(false),
 })
 
@@ -92,6 +94,9 @@ export default defineEventHandler(async (event) => {
       // generateServerPreview already stamped the row when it succeeded; this
       // keeps the response honest about what the file now has.
       preview_status: serverPreview ?? previewStatus,
+      // Null stays null: the timeline falls back to created_at, and the nightly
+      // backfill picks up whatever the browser could not read.
+      taken_at: body.takenAt ?? null,
       preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
     })
     .eq('id', fileId)

@@ -106,8 +106,20 @@ function openFolder(id: string) {
   navigateTo(`/s/${token.value}/${id}`)
 }
 
+// Same in-place viewer as the drive; only the URL base differs.
+const viewerIndex = ref<number | null>(null)
+
 function openFile(id: string) {
-  window.open(`/api/share/${token.value}/files/${id}/url`, '_blank', 'noopener')
+  const at = sortedFiles.value.findIndex((f) => f.id === id)
+  if (at === -1) {
+    window.open(`/api/share/${token.value}/files/${id}/url`, '_blank', 'noopener')
+    return
+  }
+  viewerIndex.value = at
+}
+
+function fileSrc(file: { id: string }, opts?: { download?: boolean }) {
+  return `/api/share/${token.value}/files/${file.id}/url${opts?.download ? '?download=1' : ''}`
 }
 
 // ── context menu ────────────────────────────────────────────────────────────
@@ -444,6 +456,12 @@ watch(
         @keydown.enter="createFolder"
       />
     </NModal>
+
+    <ViewerFileViewer
+      v-model:index="viewerIndex"
+      :files="sortedFiles as any[]"
+      :src-for="fileSrc"
+    />
 
     <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
     <BrowserUploadQueue />

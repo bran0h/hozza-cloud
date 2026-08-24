@@ -16,6 +16,14 @@ onMounted(() => {
   void loadProfile()
 })
 
+const search = useSearchOverlay()
+
+// ⌘ on a Mac, Ctrl elsewhere — naming the wrong key is worse than naming none.
+const searchShortcut = computed(() => {
+  if (!import.meta.client) return 'Ctrl K'
+  return /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K'
+})
+
 const signingOut = ref(false)
 
 async function signOut() {
@@ -53,6 +61,25 @@ async function signOut() {
           <NText depth="3" class="text-[13px] max-[720px]:hidden">
             {{ user?.email }}
           </NText>
+
+          <NTooltip :delay="400">
+            <template #trigger>
+              <NButton quaternary size="small" aria-label="Search" @click="search.show()">
+                <svg
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10.44 9.38a4.25 4.25 0 1 0-1.06 1.06l3.09 3.09 1.06-1.06zM4 6.75a2.75 2.75 0 1 1 5.5 0 2.75 2.75 0 0 1-5.5 0z"
+                  />
+                </svg>
+              </NButton>
+            </template>
+            Search ({{ searchShortcut }})
+          </NTooltip>
 
           <NTooltip v-if="isAdmin" :delay="400">
             <template #trigger>
@@ -134,6 +161,8 @@ async function signOut() {
         </NSpace>
       </NSpace>
     </NLayoutHeader>
+    <SearchOverlay />
+
     <NLayout
       position="absolute"
       style="top: 56px"

@@ -17,7 +17,7 @@ const Query = z.object({
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
-  const q = Query.parse(getQuery(event))
+  const q = parseQuery(event, Query)
 
   let query = adminDb(event)
     .from('audit_events')

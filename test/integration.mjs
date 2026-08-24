@@ -442,6 +442,44 @@ check(
   )
 }
 
+// ── search ──────────────────────────────────────────────────────────────────
+{
+  r = await api('/api/search?q=Photos')
+  check(
+    'search finds a folder by name',
+    r.status === 200 && r.body?.folders?.some((f) => f.id === photosId),
+    `HTTP ${r.status}, ${r.body?.folders?.length ?? 0} folders`,
+  )
+
+  r = await api('/api/search?q=' + encodeURIComponent('%'))
+  check(
+    'a LIKE wildcard is escaped, not honoured',
+    (r.body?.folders?.length ?? 0) === 0 && (r.body?.files?.length ?? 0) === 0,
+    `matched ${(r.body?.folders?.length ?? 0) + (r.body?.files?.length ?? 0)} — a bare % would match everything`,
+  )
+
+  r = await api('/api/search?q=')
+  check(
+    'an empty query is rejected rather than listing the drive',
+    r.status === 400,
+    `HTTP ${r.status}`,
+  )
+
+  r = await api('/api/search?q=zzz-nothing-matches-this')
+  check(
+    'no matches is an empty result, not an error',
+    r.status === 200 && r.body?.folders?.length === 0 && r.body?.files?.length === 0,
+    `HTTP ${r.status}`,
+  )
+
+  const anonSearch = await fetch(`${BASE}/api/search?q=Photos`, { redirect: 'manual' })
+  check(
+    'search needs a session',
+    anonSearch.status === 401 || anonSearch.status === 302,
+    `HTTP ${anonSearch.status}`,
+  )
+}
+
 // ── admin panel ─────────────────────────────────────────────────────────────
 {
   r = await api('/api/me')

@@ -59,19 +59,8 @@ const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
 const { refresh: refreshProfile } = useProfile()
-const { sortKey, sortDir, view, columns, toggleDir, setSort } = useDrivePrefs()
-
-/*
- * A fixed column count when one is chosen, automatic otherwise.
- *
- * Passed as a CSS variable rather than a Tailwind class per count: `grid-cols-7`
- * would have to exist for every option, and the value is a number the stylesheet
- * can use directly.
- */
-const gridClass = computed(() => (columns.value === 'auto' ? '' : 'has-columns'))
-const gridStyle = computed(() =>
-  columns.value === 'auto' ? undefined : { '--columns': String(columns.value) },
-)
+const { sortKey, sortDir, view, columns, gridClass, gridStyle, toggleDir, setSort } =
+  useDrivePrefs()
 const { enqueue, enqueueTargeted, items: uploads } = useUploader()
 
 // No id in the URL means the caller's own root; the server resolves it so the

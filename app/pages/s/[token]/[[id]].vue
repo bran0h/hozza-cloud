@@ -31,7 +31,7 @@ const dialog = useDialog()
 const supabase = useSupabaseClient()
 const user = useSupabaseUser()
 const { load: loadIcons } = useIcons()
-const { sortKey, sortDir, view } = useDrivePrefs()
+const { sortKey, sortDir, view, gridClass, gridStyle } = useDrivePrefs()
 const mode = useThemeMode()
 
 const token = computed(() => route.params.token as string)
@@ -870,7 +870,7 @@ watch(
             <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
               Folders
             </NText>
-            <div class="browser-grid">
+            <div class="browser-grid" :class="gridClass" :style="gridStyle">
               <BrowserFolderCard
                 v-for="f in sortedFolders"
                 :key="f.id"
@@ -888,7 +888,7 @@ watch(
             <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
               Files
             </NText>
-            <div class="browser-grid">
+            <div class="browser-grid" :class="gridClass" :style="gridStyle">
               <BrowserPendingCard v-for="u in pendingUploads" :key="u.id" :item="u" />
               <BrowserFileCard
                 v-for="f in sortedFiles"

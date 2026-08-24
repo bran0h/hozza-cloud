@@ -1,9 +1,13 @@
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
@@ -139,6 +143,120 @@ export async function getObjectText(key: string): Promise<string | null> {
   try {
     const out = await r2().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
     return (await out.Body?.transformToString()) ?? null
+  } catch (err: any) {
+    const status = err?.$metadata?.httpStatusCode
+    if (status === 404 || err?.name === 'NoSuchKey') return null
+    throw err
+  }
+}
+
+/**
+ * Multipart upload, for files too large to push in one PUT.
+ *
+ * Above roughly 100 MB a single PUT is a single point of failure: one dropped
+ * connection at 90% means starting over, and there is no progress granularity
+ * to resume from. Multipart splits it, so a failure costs one part.
+ */
+
+/** 64 MB parts: 80 of them covers the 5 GB ceiling, and S3 allows 10,000. */
+export const MULTIPART_PART_SIZE = 64 * 1024 * 1024
+
+/** S3's own limit. A part count above this cannot be completed at all. */
+const MAX_PARTS = 10_000
+
+export function partCountFor(sizeBytes: number, partSize = MULTIPART_PART_SIZE): number {
+  return Math.max(1, Math.ceil(sizeBytes / partSize))
+}
+
+export async function createMultipartUpload(key: string, contentType: string): Promise<string> {
+  const out = await r2().send(
+    new CreateMultipartUploadCommand({ Bucket: bucket(), Key: key, ContentType: contentType }),
+  )
+  if (!out.UploadId) {
+    throw createError({ statusCode: 502, message: 'Storage did not start the upload' })
+  }
+  return out.UploadId
+}
+
+/**
+ * One presigned PUT per part.
+ *
+ * `signableHeaders` is deliberately absent here, unlike presignPut: a part
+ * carries no content type of its own, and the object's type was fixed when the
+ * upload was created. Size is not signed either — the client decides how the
+ * file divides, and the parts are reassembled under a key it cannot choose.
+ */
+export async function presignUploadParts(opts: {
+  key: string
+  uploadId: string
+  partCount: number
+  expiresIn: number
+}): Promise<Array<{ partNumber: number; url: string }>> {
+  if (opts.partCount < 1 || opts.partCount > MAX_PARTS) {
+    throw createError({ statusCode: 400, message: 'That file needs too many parts to upload' })
+  }
+
+  return Promise.all(
+    Array.from({ length: opts.partCount }, async (_, i) => {
+      const partNumber = i + 1
+      const cmd = new UploadPartCommand({
+        Bucket: bucket(),
+        Key: opts.key,
+        UploadId: opts.uploadId,
+        PartNumber: partNumber,
+      })
+      return {
+        partNumber,
+        url: await getSignedUrl(r2(), cmd, { expiresIn: opts.expiresIn }),
+      }
+    }),
+  )
+}
+
+export async function completeMultipartUpload(
+  key: string,
+  uploadId: string,
+  parts: Array<{ partNumber: number; etag: string }>,
+) {
+  await r2().send(
+    new CompleteMultipartUploadCommand({
+      Bucket: bucket(),
+      Key: key,
+      UploadId: uploadId,
+      MultipartUpload: {
+        // S3 requires ascending part numbers; a client that reports them out of
+        // order gets a 400 from R2 rather than a corrupt object.
+        Parts: [...parts]
+          .sort((a, b) => a.partNumber - b.partNumber)
+          .map((p) => ({ PartNumber: p.partNumber, ETag: p.etag })),
+      },
+    }),
+  )
+}
+
+/**
+ * Abandons an upload and releases the parts already stored.
+ *
+ * Without this a cancelled 4 GB upload keeps paying for whatever landed. The
+ * bucket lifecycle rule (§6.4) is the backstop for the ones we never hear about.
+ */
+export async function abortMultipartUpload(key: string, uploadId: string) {
+  try {
+    await r2().send(
+      new AbortMultipartUploadCommand({ Bucket: bucket(), Key: key, UploadId: uploadId }),
+    )
+  } catch (err) {
+    // Best effort: the lifecycle rule will collect it.
+    console.warn('[r2] could not abort multipart upload', uploadId, err)
+  }
+}
+
+/** Reads a small object back as bytes. Returns null when it is not there. */
+export async function getObjectBytes(key: string): Promise<Uint8Array | null> {
+  try {
+    const out = await r2().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
+    const bytes = await out.Body?.transformToByteArray()
+    return bytes ?? null
   } catch (err: any) {
     const status = err?.$metadata?.httpStatusCode
     if (status === 404 || err?.name === 'NoSuchKey') return null

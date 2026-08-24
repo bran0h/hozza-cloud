@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
   const db = adminDb(event)
   const { data: file } = await db
     .from('files')
-    .select('id, folder_id, owner_id, size_bytes, status, preview_status')
+    .select('id, folder_id, owner_id, size_bytes, mime_type, status, preview_status')
     .eq('id', fileId)
     .is('deleted_at', null)
     .single()
@@ -51,6 +51,30 @@ export default defineEventHandler(async (event) => {
   const previewStatus =
     file.preview_status === 'none' ? 'none' : body.hasPreview ? 'ready' : 'unsupported'
 
+  /*
+   * The browser could not make a thumbnail, but this might be a format the
+   * server can read — a phone's HEIC or a scanned TIFF, which otherwise sat in
+   * the grid as a generic icon forever.
+   *
+   * It has to happen before the response: a serverless invocation is killed the
+   * moment it replies, so "after responding" is not a thing that exists here.
+   * Bounded by SERVER_PREVIEW_MAX_BYTES, and its own failure is swallowed —
+   * an upload that already succeeded must not be reported as failed because a
+   * decoration could not be made.
+   */
+  let serverPreview: 'ready' | null = null
+  if (
+    previewStatus === 'unsupported' &&
+    canServerPreview(file.mime_type, Number(file.size_bytes))
+  ) {
+    const result = await generateServerPreview(event, {
+      id: fileId,
+      mime_type: file.mime_type,
+      size_bytes: file.size_bytes,
+    })
+    serverPreview = result.ok ? 'ready' : null
+  }
+
   const { data: updated, error } = await db
     .from('files')
     .update({
@@ -59,7 +83,9 @@ export default defineEventHandler(async (event) => {
       height: body.height ?? null,
       duration_seconds: body.durationSeconds ?? null,
       checksum: body.checksum ?? null,
-      preview_status: previewStatus,
+      // generateServerPreview already stamped the row when it succeeded; this
+      // keeps the response honest about what the file now has.
+      preview_status: serverPreview ?? previewStatus,
       preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
     })
     .eq('id', fileId)

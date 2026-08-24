@@ -178,3 +178,62 @@ export async function sweepPendingUploads(
 
   return result
 }
+
+/**
+ * Makes the thumbnails the browser could not.
+ *
+ * The upload handler already tries this the moment a file lands, so this is for
+ * the ones it could not: files uploaded before the fallback existed, and any
+ * whose attempt failed at the time.
+ *
+ * `preview_updated_at` is the marker for "already tried" — set on failure as
+ * well as success — so a file libvips genuinely cannot read is attempted once
+ * rather than every night forever.
+ */
+export async function backfillPreviews(
+  event: H3Event,
+  opts: { dryRun?: boolean; limit?: number } = {},
+): Promise<MaintenanceResult> {
+  const result = empty(opts.dryRun ?? false)
+  const db = adminDb(event)
+  const limit = opts.limit ?? 25
+
+  const { data: files, error } = await db
+    .from('files')
+    .select('id, mime_type, size_bytes')
+    .eq('status', 'ready')
+    .eq('preview_status', 'unsupported')
+    .is('preview_updated_at', null)
+    .is('deleted_at', null)
+    .limit(limit)
+
+  if (error) {
+    result.errors.push(error.message)
+    return result
+  }
+
+  const candidates = (files ?? []).filter((f: any) =>
+    canServerPreview(f.mime_type, Number(f.size_bytes)),
+  )
+
+  result.scanned = candidates.length
+  result.hasMore = (files?.length ?? 0) === limit
+  if (!candidates.length) return result
+
+  if (result.dryRun) {
+    result.removed = candidates.length
+    return result
+  }
+
+  /*
+   * A small batch, run one at a time: each decode holds a whole image in
+   * memory, and this shares an invocation with the purge.
+   */
+  for (const file of candidates) {
+    const outcome = await generateServerPreview(event, file as any)
+    if (outcome.ok) result.removed++
+    else if (outcome.reason) result.errors.push(`${file.id}: ${outcome.reason}`)
+  }
+
+  return result
+}

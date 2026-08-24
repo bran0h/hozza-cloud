@@ -1550,7 +1550,7 @@ persistent process.
 | **5 — Icons** ✅      | Default SVG set ✅, `resolve_file_icon` ✅, `/admin/icons` with upload + sanitize ✅                                                                   | unknown types show the right icon; admin can replace one               |
 | **6 — Sharing** ✅    | Public links (expiry + password), email shares, `/s/[token]`, `/shared-with-me`, read vs upload enforcement                                            | a public upload link works for a logged-out visitor                    |
 | **7 — Admin** ✅      | Users + roles, quotas, settings, audit log, file icons                                                                                                 | admins can promote a user and see the audit trail                      |
-| **8 — Polish** ◐      | bulk ops, mobile layout, share emails, scheduled purge/sweep, name search ✅ — multipart >100 MB ✗, server-side preview fallback ✗                     | —                                                                      |
+| **8 — Polish** ✅     | bulk ops, mobile layout, share emails, scheduled purge/sweep, name search, move + drag-drop, multipart >100 MB, server-side preview fallback (images)  | —                                                                      |
 
 ---
 
@@ -1721,6 +1721,66 @@ rules with two differences:
 
 A drag that would be refused never starts: `dragstart` calls `preventDefault()`
 for an item that is not yours, rather than implying a move and failing on drop.
+
+## 15f. Multipart uploads
+
+Above `multipart_threshold_bytes` (100 MB by default) a single PUT is a single
+point of failure: one dropped connection at 90% means starting over, with no
+granularity to resume from.
+
+**The server decides which path an upload takes.** The threshold is a setting an
+admin can change; a client that chose for itself would keep using whichever it
+shipped with. `/uploads` answers with either `uploadUrl` or a `multipart` plan
+(`uploadId`, `partSize`, a presigned URL per part) and the client does as it is
+told.
+
+- **64 MB parts.** 80 of them covers the 5 GB ceiling, S3 allows 10,000, and
+  every part but the last must be ≥5 MB. A part count near the ceiling would
+  also make the plan itself a very large response.
+- **Sequential, not parallel.** Parallel parts compete for the same bandwidth and
+  make progress a guess; the value here is that a failure costs one part.
+- **Assembly is a separate step.** `/multipart/complete` turns parts into an
+  object; only then does the usual `/complete` HEAD the result and mark the row
+  ready. Collapsing them would flip a row to `ready` on the client's word about
+  the parts. Owner-only, and only while the row is still `pending`.
+- **A failed or cancelled upload is abandoned**, both in the endpoint and from
+  the client's cancel button — parts already stored are billable until someone
+  says otherwise. The lifecycle rule (§6.4) is the backstop for what neither
+  catches.
+- **`ETag` must be in the bucket's CORS ExposeHeaders** (§6.3, and
+  `r2-cors.json` at the repo root, which a test asserts). Without it the browser
+  hides the part identifier and _every_ large upload fails at the last step with
+  nothing obviously wrong.
+
+Share links still use the single-PUT path: it works to 5 GB, and the multipart
+endpoints are owner-scoped.
+
+## 15g. Server-side preview fallback
+
+The client makes thumbnails for what the browser can decode (§7.4). What was
+left over is the output people actually have: an iPhone HEIC or a scanned TIFF
+arrived with no preview and sat in the grid as a generic icon.
+
+`sharp` fills that gap, for **images only**.
+
+- **Not SVG.** Rasterising one means parsing untrusted markup with librsvg,
+  which can fetch and recurse. It is already displayed safely as an `<img>`.
+- **Not video.** A frame grab needs ffmpeg, which the serverless bundle cannot
+  carry.
+- **Bounded at 40 MB.** The original is read into memory and resized inside an
+  invocation with a time limit; anything larger keeps its icon.
+- **Runs before the response.** A serverless invocation is killed the moment it
+  replies, so "after responding" does not exist — the attempt happens inside
+  `/complete`.
+- **Never fails the upload.** It returns an outcome rather than throwing: the
+  bytes already landed, and a decoration must not undo that.
+- **`preview_updated_at` is the "already tried" marker**, stamped on failure as
+  well as success, so a file libvips genuinely cannot read is attempted once
+  instead of every night forever. `backfillPreviews()` in the maintenance task
+  picks up whatever predates this, keyed on that column being null.
+- **HEIF decode is not guaranteed by sharp's prebuilt binary.** It is present in
+  the build used here and a test asserts it, so a deployment target whose binary
+  omits it fails loudly rather than silently stopping at phone photos.
 
 ## 16. Open decisions
 

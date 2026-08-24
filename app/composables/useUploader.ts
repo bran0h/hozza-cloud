@@ -22,6 +22,8 @@ export interface UploadItem {
    * times, and the grid jumped under the cursor each time.
    */
   row?: Record<string, unknown> | null
+  /** Set while a large file is going up in parts, so a cancel can abandon it. */
+  uploadId?: string | null
 }
 
 const MAX_CONCURRENT = 3
@@ -107,11 +109,17 @@ export function useUploader() {
       // 2. thumbnail first — cheap, and a failure here must not abort the upload
       const thumb = await generateThumbnail(item.file)
 
-      // 3. the bytes, straight to R2
+      // 3. the bytes, straight to R2 — in one PUT, or in parts for a big file
       patch(item.id, { state: 'uploading' })
-      await putWithProgress(item.id, ticket.uploadUrl, item.file, ticket.headers, (pct) =>
-        patch(item.id, { progress: pct }),
-      )
+
+      if (ticket.multipart) {
+        patch(item.id, { uploadId: ticket.multipart.uploadId })
+        await uploadInParts(item, ticket.multipart)
+      } else {
+        await putWithProgress(item.id, ticket.uploadUrl, item.file, ticket.headers, (pct) =>
+          patch(item.id, { progress: pct }),
+        )
+      }
 
       // 4. thumbnail, if we managed to make one
       let hasPreview = false
@@ -157,6 +165,69 @@ export function useUploader() {
   }
 
   /**
+   * Sends a large file as parts and asks the server to reassemble it.
+   *
+   * Sequential, not parallel: parallel parts would compete for the same
+   * bandwidth while making progress reporting a guess, and the point here is
+   * that a dropped connection costs one part rather than the whole file.
+   */
+  async function uploadInParts(item: UploadItem, plan: NonNullable<UploadTicket['multipart']>) {
+    const done: Array<{ partNumber: number; etag: string }> = []
+    const total = item.file.size
+
+    for (const part of plan.parts) {
+      const start = (part.partNumber - 1) * plan.partSize
+      const chunk = item.file.slice(start, Math.min(start + plan.partSize, total))
+
+      /*
+       * The ETag identifies the part to the assembly step, and reading it
+       * requires R2's CORS rules to expose the header — without
+       * `ExposeHeaders: ETag` the browser hides it and every large upload fails
+       * at the last step with nothing obviously wrong.
+       */
+      const etag = await putPart(item.id, part.url, chunk, (loaded) => {
+        patch(item.id, { progress: Math.round(((start + loaded) / total) * 100) })
+      })
+
+      if (!etag) {
+        throw new Error(
+          'Storage did not return a part identifier — the bucket may need ETag in its CORS exposed headers',
+        )
+      }
+      done.push({ partNumber: part.partNumber, etag })
+    }
+
+    await $fetch(`/api/files/${item.fileId}/multipart/complete`, {
+      method: 'POST',
+      body: { uploadId: plan.uploadId, parts: done },
+    })
+  }
+
+  /** One part. Resolves with the ETag the assembly step needs. */
+  function putPart(
+    id: string,
+    url: string,
+    body: Blob,
+    onProgress: (loaded: number) => void,
+  ): Promise<string | null> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      controllers.set(id, xhr)
+      xhr.open('PUT', url, true)
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onProgress(e.loaded)
+      }
+      xhr.onload = () =>
+        xhr.status >= 200 && xhr.status < 300
+          ? resolve(xhr.getResponseHeader('ETag'))
+          : reject(new Error(`Storage rejected a part (HTTP ${xhr.status})`))
+      xhr.onerror = () => reject(new Error('Network error during upload'))
+      xhr.onabort = () => reject(new Error('Cancelled'))
+      xhr.send(body)
+    })
+  }
+
+  /**
    * XHR rather than fetch: `xhr.upload.onprogress` is still the only reliable
    * cross-browser upload progress signal.
    */
@@ -187,7 +258,20 @@ export function useUploader() {
 
   function cancel(id: string) {
     controllers.get(id)?.abort()
+    const item = items.value.find((i) => i.id === id)
     patch(id, { state: 'cancelled' })
+
+    /*
+     * A cancelled multipart upload keeps paying for the parts that landed until
+     * it is abandoned. Fire-and-forget: the bucket lifecycle rule collects
+     * whatever this misses, which is a day of storage rather than forever.
+     */
+    if (item?.uploadId && item.fileId) {
+      void $fetch(`/api/files/${item.fileId}/multipart`, {
+        method: 'DELETE',
+        query: { uploadId: item.uploadId },
+      }).catch(() => {})
+    }
   }
 
   function clearFinished() {

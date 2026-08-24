@@ -72,6 +72,39 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
 
   if (error) throw createError({ statusCode: 500, message: error.message })
 
+  /*
+   * Over the threshold, hand back a part plan instead of one URL.
+   *
+   * A single PUT of a 4 GB file is a single point of failure: one dropped
+   * connection at 90% means starting again, with no granularity to resume from.
+   */
+  const threshold = await getSetting(event, 'multipart_threshold_bytes')
+
+  if (body.sizeBytes > threshold) {
+    const key = keyFor.original(file.id)
+    const uploadId = await createMultipartUpload(key, mimeType)
+    const parts = await presignUploadParts({
+      key,
+      uploadId,
+      partCount: partCountFor(body.sizeBytes),
+      expiresIn: PRESIGN_TTL.upload,
+    })
+
+    await audit(event, 'file.upload.multipart', 'file', file.id, {
+      name,
+      parts: parts.length,
+    })
+
+    return {
+      fileId: file.id,
+      // No single URL exists for this upload; the parts are the upload.
+      uploadUrl: '',
+      headers: {},
+      expiresIn: PRESIGN_TTL.upload,
+      multipart: { uploadId, partSize: MULTIPART_PART_SIZE, parts },
+    }
+  }
+
   const uploadUrl = await presignPut({
     key: keyFor.original(file.id),
     contentType: mimeType,

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 const Body = z.object({
-  task: z.enum(['purge-trash', 'sweep-uploads', 'both']).default('both'),
+  task: z.enum(['purge-trash', 'sweep-uploads', 'backfill-previews', 'both']).default('both'),
   dryRun: z.boolean().default(false),
 })
 
@@ -33,13 +33,20 @@ export default defineEventHandler(async (event) => {
           dryRun: String(getQuery(event).dryRun ?? '') === 'true',
         })
       : await parseBody(event, Body)
-  const run = { purgeTrash: null as any, sweepUploads: null as any }
+  const run = { purgeTrash: null as any, sweepUploads: null as any, previews: null as any }
 
   if (body.task === 'purge-trash' || body.task === 'both') {
     run.purgeTrash = await purgeTrash(event, { dryRun: body.dryRun })
   }
   if (body.task === 'sweep-uploads' || body.task === 'both') {
     run.sweepUploads = await sweepPendingUploads(event, { dryRun: body.dryRun })
+  }
+  /*
+   * Thumbnails the browser could not make. Last, and small: each decode holds a
+   * whole image in memory, and this shares its invocation with the purge.
+   */
+  if (body.task === 'backfill-previews' || body.task === 'both') {
+    run.previews = await backfillPreviews(event, { dryRun: body.dryRun })
   }
 
   if (!body.dryRun) {
@@ -48,6 +55,7 @@ export default defineEventHandler(async (event) => {
       viaCron,
       purged: run.purgeTrash?.removed ?? 0,
       swept: run.sweepUploads?.removed ?? 0,
+      previews: run.previews?.removed ?? 0,
     })
   }
 
@@ -59,6 +67,6 @@ export default defineEventHandler(async (event) => {
   return {
     ...run,
     dryRun: body.dryRun,
-    hasMore: Boolean(run.purgeTrash?.hasMore || run.sweepUploads?.hasMore),
+    hasMore: Boolean(run.purgeTrash?.hasMore || run.sweepUploads?.hasMore || run.previews?.hasMore),
   }
 })

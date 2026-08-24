@@ -1668,6 +1668,44 @@ and the Users tab says "no drive" rather than offering a dead link.
   and its children — which is exactly enough to draw the trail for wherever the
   user can click next. It returns null rather than half a trail.
 
+## 15e. Move
+
+Three ways in — the context menu's "Move to…" picker, "Move up one folder", and
+dragging onto a folder — all landing on `POST /api/items/move`, which mirrors
+`items/delete` (authorise up front, two statements, report what it skipped).
+
+**An in-app drag must be distinguishable from a desktop one.** They reach the
+same handler and look identical, so dropping a file you already had uploaded a
+second copy of it. Internal drags carry `application/x-hozza-items`;
+`DataTransfer.types` is readable during `dragover` (the payload is not), which is
+what lets a folder decide whether to highlight before the drop lands. The upload
+handler returns early whenever that type is present, and folder drops call
+`stopPropagation()`.
+
+**A folder may not move into its own subtree.** `folders.ancestor_ids` is
+maintained by a trigger that walks the parent chain; a folder inside its own
+subtree makes that walk never terminate, and every query built on the chain —
+permissions, sizes, breadcrumbs, share scoping — is silently wrong from then on.
+Both PATCH endpoints rejected `dest === self` but not `dest inside self`;
+`assertMoveIsAcyclic()` now covers both, and is shared by the batch and
+single-item paths.
+
+Other rules, all with a reason:
+
+- **Skip, don't fail.** Thirty files onto a folder where one name collides moves
+  twenty-nine and says so.
+- **Folders skip on a name collision; files get renamed.** Two folders of one
+  name in a parent is a state the UI cannot represent; `photo (2).png` is what
+  every file manager does. Names claimed during a batch, so two same-named
+  folders in one selection cannot both land.
+- **Only the owner moves a folder.** Upload rights let you add to a folder, not
+  rearrange someone else's. An upload-share member may move their own files.
+- **No "move up" at a drive root** — there is no parent, so the entry is absent
+  rather than present and broken.
+- Dragging an item inside a multi-selection moves the whole selection; dragging
+  one outside it clears the selection first, so the highlight cannot disagree
+  with what is about to move.
+
 ## 16. Open decisions
 
 Defaults below are assumed unless you say otherwise; none block starting Phase 0.

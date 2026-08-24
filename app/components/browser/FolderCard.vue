@@ -33,7 +33,44 @@ const summary = computed(() => {
   if (!n) return 'Empty'
   return `${n} file${n === 1 ? '' : 's'} · ${formatBytes(props.folder.size_bytes ?? 0)}`
 })
-const emit = defineEmits<{ open: []; select: [MouseEvent]; contextmenu: [MouseEvent] }>()
+const emit = defineEmits<{
+  open: []
+  select: [MouseEvent]
+  contextmenu: [MouseEvent]
+  dragstart: [DragEvent]
+  dragend: []
+  /** Items dropped onto this folder, to be moved into it. */
+  drop: [DragEvent]
+}>()
+
+const drag = useItemDrag()
+
+/** Highlighted only for a drag it could actually accept. */
+const over = ref(false)
+const accepts = computed(() => drag.canDropInto(props.folder.id))
+
+function onDragOver(e: DragEvent) {
+  if (!isInternalDrag(e) || !accepts.value) return
+  // Without preventDefault the browser refuses the drop entirely.
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  over.value = true
+}
+
+function onDragEnd() {
+  over.value = false
+  emit('dragend')
+}
+
+function onDrop(e: DragEvent) {
+  over.value = false
+  if (!isInternalDrag(e) || !accepts.value) return
+  // Stop it reaching the page's upload handler, which would read the drag as
+  // files from the desktop and upload them again.
+  e.preventDefault()
+  e.stopPropagation()
+  emit('drop', e)
+}
 
 // Touch equivalent of the right-click menu.
 const longPress = useLongPress((e) => emit('contextmenu', e))
@@ -43,9 +80,15 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
   <div
     data-browser-item
     class="browser-card"
-    :class="{ 'is-selected': selected }"
+    :class="{ 'is-selected': selected, 'is-drop-target': over }"
     role="button"
     tabindex="0"
+    draggable="true"
+    @dragstart="emit('dragstart', $event)"
+    @dragend="onDragEnd"
+    @dragover="onDragOver"
+    @dragleave="over = false"
+    @drop="onDrop"
     @click="$emit('select', $event)"
     @dblclick="$emit('open')"
     @keydown.enter="$emit('open')"

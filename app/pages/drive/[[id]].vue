@@ -305,6 +305,16 @@ function onFolderPicked(e: Event) {
 async function onDrop(e: DragEvent) {
   dragDepth = 0
   dragging.value = false
+
+  /*
+   * An in-app drag is a move, not an upload.
+   *
+   * Without this a file dragged from one folder to another looked exactly like
+   * a file dragged in from the desktop, and dropping something you already had
+   * uploaded a second copy of it.
+   */
+  if (isInternalDrag(e)) return
+
   if (!canWrite.value || !data.value || !e.dataTransfer) return
   // Reading the dropped items is async, and the DataTransfer is neutered once
   // the handler yields — so collect before any await that is not this one.
@@ -353,8 +363,9 @@ async function startUpload(entries: UploadEntry[]) {
 
 // dragenter/dragleave fire for every child element, so count depth rather than
 // toggling on each event — otherwise the overlay flickers as the cursor moves.
-function onDragEnter() {
-  if (!canWrite.value) return
+function onDragEnter(e: DragEvent) {
+  // No "drop files to upload" overlay for a drag that came from inside.
+  if (isInternalDrag(e) || !canWrite.value) return
   dragDepth++
   dragging.value = true
 }
@@ -415,6 +426,100 @@ watch(
     data.value = { ...listing, files: [...(listing.files ?? []), ...arrivals] }
   },
 )
+
+// ── move ────────────────────────────────────────────────────────────────────
+const drag = useItemDrag()
+const showMove = ref(false)
+
+/** What a move should act on: the selection, or the item under the pointer. */
+function moveTargets(only?: string) {
+  const ids = new Set(only ? [only] : selection.ids.value)
+  // Split by kind, because folders and files move through different columns.
+  const folderIds = (data.value?.folders ?? [])
+    .filter((f: any) => ids.has(f.id))
+    .map((f: any) => f.id)
+  const fileIds = (data.value?.files ?? []).filter((f: any) => ids.has(f.id)).map((f: any) => f.id)
+  return { folderIds, fileIds }
+}
+
+const moveSelection = ref<{ folderIds: string[]; fileIds: string[] }>({
+  folderIds: [],
+  fileIds: [],
+})
+
+function openMove(only?: string) {
+  moveSelection.value = moveTargets(only)
+  if (!moveSelection.value.folderIds.length && !moveSelection.value.fileIds.length) return
+  showMove.value = true
+}
+
+function onDragStart(e: DragEvent, id: string) {
+  /*
+   * Dragging something inside a multi-selection moves the whole selection;
+   * dragging something outside it moves just that item — and clears the
+   * selection, so the highlight cannot disagree with what is about to move.
+   */
+  if (!selection.has(id)) selection.clear()
+  const targets = selection.has(id) ? moveTargets() : moveTargets(id)
+  drag.start(e, targets)
+}
+
+async function onDropInto(e: DragEvent, targetFolderId: string) {
+  const payload = drag.read(e)
+  drag.end()
+  if (!payload || (!payload.fileIds.length && !payload.folderIds.length)) return
+
+  await runMove({ ...payload, targetFolderId })
+}
+
+/** The parent of the folder being viewed, or null at a drive root. */
+const parentFolderId = computed(() => {
+  const d = data.value
+  if (!d || d.isVirtual || d.isRoot) return null
+  return d.folder.parentId ?? null
+})
+
+async function moveToParent(only?: string) {
+  const target = parentFolderId.value
+  if (!target) return
+  await runMove({ ...moveTargets(only), targetFolderId: target })
+}
+
+async function runMove(body: { folderIds: string[]; fileIds: string[]; targetFolderId: string }) {
+  if (!body.folderIds.length && !body.fileIds.length) return
+  try {
+    const res = await $fetch<{ moved: number; skipped: Array<{ name?: string; reason: string }> }>(
+      '/api/items/move',
+      { method: 'POST', body },
+    )
+    selection.clear()
+    await refresh()
+    reportMove(res)
+  } catch (e: any) {
+    message.error(e?.data?.message ?? 'Could not move')
+  }
+}
+
+async function onMoved(res: { moved: number; skipped: Array<{ name?: string; reason: string }> }) {
+  selection.clear()
+  await refresh()
+  reportMove(res)
+}
+
+/** Says what happened, including the part that did not. */
+function reportMove(res: { moved: number; skipped: Array<{ name?: string; reason: string }> }) {
+  const { moved, skipped } = res
+  if (moved && !skipped.length) {
+    message.success(`Moved ${moved} ${moved === 1 ? 'item' : 'items'}`)
+    return
+  }
+  if (!moved && skipped.length === 1) {
+    message.warning(`${skipped[0]!.name ?? 'That item'} — ${skipped[0]!.reason}`)
+    return
+  }
+  if (moved) message.warning(`Moved ${moved}; ${skipped.length} skipped`)
+  else message.warning(`Nothing moved — ${skipped[0]?.reason ?? 'not allowed'}`)
+}
 
 // ── new folder ──────────────────────────────────────────────────────────────
 const showNewFolder = ref(false)
@@ -567,6 +672,17 @@ const menuOptions = computed<DropdownOption[]>(() => {
   if (canModifySelection.value) {
     if (options.length) options.push({ type: 'divider', key: 'd1' })
     if (n === 1) options.push({ label: 'Rename', key: 'rename' })
+
+    options.push({ label: n === 1 ? 'Move to…' : `Move ${n} items to…`, key: 'move' })
+
+    /*
+     * Only when there is somewhere to go: at a drive root there is no parent,
+     * and offering "move up" from there would be an action that cannot work.
+     */
+    if (parentFolderId.value) {
+      options.push({ label: 'Move up one folder', key: 'move-up' })
+    }
+
     options.push({
       label: n === 1 ? 'Move to trash' : `Move ${n} items to trash`,
       key: 'delete',
@@ -611,6 +727,12 @@ function onMenuSelect(key: string) {
       break
     case 'toggle-view':
       view.value = view.value === 'grid' ? 'list' : 'grid'
+      break
+    case 'move':
+      openMove()
+      break
+    case 'move-up':
+      void moveToParent()
       break
     default:
       // `sort:<key>` from the submenu.
@@ -899,6 +1021,9 @@ function confirmDelete() {
                 @select="selection.handleClick(f.id, $event)"
                 @open="openFolder(f.id)"
                 @contextmenu="openContextMenu($event, f.id)"
+                @dragstart="onDragStart($event, f.id)"
+                @dragend="drag.end()"
+                @drop="onDropInto($event, f.id)"
               />
             </div>
           </section>
@@ -915,6 +1040,8 @@ function confirmDelete() {
                 :key="f.id"
                 :file="f"
                 :selected="selection.has(f.id)"
+                @dragstart="onDragStart($event, f.id)"
+                @dragend="drag.end()"
                 @select="selection.handleClick(f.id, $event)"
                 @open="openFile(f.id)"
                 @contextmenu="openContextMenu($event, f.id)"
@@ -940,6 +1067,9 @@ function confirmDelete() {
               @select="selection.handleClick(f.id, $event)"
               @open="openFolder(f.id)"
               @contextmenu="openContextMenu($event, f.id)"
+              @dragstart="onDragStart($event, f.id)"
+              @dragend="drag.end()"
+              @drop="onDropInto($event, f.id)"
             />
             <BrowserPendingRow v-for="u in pendingUploads" :key="u.id" :item="u" />
             <BrowserItemRow
@@ -948,6 +1078,8 @@ function confirmDelete() {
               :item="f"
               kind="file"
               :selected="selection.has(f.id)"
+              @dragstart="onDragStart($event, f.id)"
+              @dragend="drag.end()"
               @select="selection.handleClick(f.id, $event)"
               @open="openFile(f.id)"
               @contextmenu="openContextMenu($event, f.id)"
@@ -1027,6 +1159,14 @@ function confirmDelete() {
       v-model:index="viewerIndex"
       :files="viewableFiles as any[]"
       :src-for="fileSrc"
+    />
+
+    <MoveModal
+      v-model:show="showMove"
+      :folder-ids="moveSelection.folderIds"
+      :file-ids="moveSelection.fileIds"
+      :current-folder-id="data?.folder.id ?? null"
+      @moved="onMoved"
     />
 
     <AccessLostModal :show="accessLost" />

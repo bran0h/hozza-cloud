@@ -88,6 +88,14 @@ function fileSrc(file: { id: string }, opts?: { download?: boolean }) {
           </span>
         </button>
 
+        <button type="button" class="tile" @click="navigateTo('/duplicates')">
+          <span class="tile-label">Duplicates</span>
+          <span class="tile-value">{{ data?.duplicateSets ?? 0 }}</span>
+          <span class="tile-meta">
+            {{ (data?.duplicateSets ?? 0) === 1 ? 'set of copies' : 'sets of copies' }}
+          </span>
+        </button>
+
         <button type="button" class="tile" @click="navigateTo('/trash')">
           <span class="tile-label">Trash</span>
           <span class="tile-value">{{ data?.trashCount ?? 0 }}</span>

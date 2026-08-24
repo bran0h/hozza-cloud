@@ -204,3 +204,38 @@ export function viewerKindFor(mime: string, extension?: string | null): ViewerKi
   if (m === 'text/plain') return 'text'
   return 'none'
 }
+
+/**
+ * The folder accent palette.
+ *
+ * A fixed set rather than free-form hex: an arbitrary colour picked in light
+ * mode is unreadable in dark mode as often as not, and a drive where every
+ * folder is a slightly different blue communicates nothing. These are mid-tones
+ * that hold up against both backgrounds.
+ *
+ * Stored as the key, never the hex — so the palette can be retuned later
+ * without rewriting every row.
+ */
+export const FOLDER_COLORS = {
+  red: '#ef4444',
+  amber: '#f59e0b',
+  green: '#22c55e',
+  teal: '#14b8a6',
+  blue: '#3b82f6',
+  violet: '#8b5cf6',
+  pink: '#ec4899',
+  slate: '#64748b',
+} as const
+
+export type FolderColor = keyof typeof FOLDER_COLORS
+
+export const FOLDER_COLOR_KEYS = Object.keys(FOLDER_COLORS) as FolderColor[]
+
+export function isFolderColor(value: unknown): value is FolderColor {
+  return typeof value === 'string' && value in FOLDER_COLORS
+}
+
+/** The hex for a stored key, or null for "no accent". */
+export function folderColorHex(value: unknown): string | null {
+  return isFolderColor(value) ? FOLDER_COLORS[value] : null
+}

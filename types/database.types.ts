@@ -316,6 +316,7 @@ export type Database = {
       folders: {
         Row: {
           ancestor_ids: string[]
+          color: string | null
           created_at: string
           deleted_at: string | null
           depth: number
@@ -329,6 +330,7 @@ export type Database = {
         }
         Insert: {
           ancestor_ids?: string[]
+          color?: string | null
           created_at?: string
           deleted_at?: string | null
           depth?: number
@@ -342,6 +344,7 @@ export type Database = {
         }
         Update: {
           ancestor_ids?: string[]
+          color?: string | null
           created_at?: string
           deleted_at?: string | null
           depth?: number

@@ -109,7 +109,7 @@ export default defineEventHandler(async (event) => {
       : Promise.resolve({ data: [] as any[] }),
     db
       .from('folders')
-      .select('id, name, owner_id, created_at, updated_at')
+      .select('id, name, owner_id, color, created_at, updated_at')
       .eq('parent_id', folderId)
       .is('deleted_at', null)
       .order('name'),

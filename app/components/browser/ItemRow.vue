@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { NEllipsis, NText, NTooltip } from 'naive-ui'
+import { folderColorHex } from '~~/shared/constants'
 import { formatBytes, formatDateTime, formatFileType } from '~/utils/format'
 
 const props = defineProps<{
@@ -13,6 +14,8 @@ const props = defineProps<{
     preview_status?: string
     status?: string
     owner?: { full_name?: string | null; email?: string | null; avatar_url?: string | null } | null
+    /** Folders only: a palette key, or null for the default grey. */
+    color?: string | null
     created_at: string
     updated_at: string
   }
@@ -60,6 +63,8 @@ const { resolve } = useIcons()
 const failed = ref(false)
 
 const isFolder = computed(() => props.kind === 'folder')
+// Files take their colour from their type icon; only folders carry an accent.
+const accent = computed(() => (isFolder.value ? folderColorHex(props.item.color) : null))
 const hasThumb = computed(() => props.item.preview_status === 'ready')
 const iconUrl = computed(() =>
   isFolder.value
@@ -117,7 +122,12 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
         decoding="async"
         @error="failed = true"
       />
-      <BrowserFileTypeIcon v-else :src="iconUrl" class="size-6 flex-none" />
+      <BrowserFileTypeIcon
+        v-else
+        :src="iconUrl"
+        class="size-6 flex-none"
+        :style="accent ? { color: accent } : undefined"
+      />
       <NEllipsis class="label">
         {{ item.name }}
       </NEllipsis>

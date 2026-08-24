@@ -33,22 +33,29 @@ const handlerBlock = section('function onMenuSelect', '// ── bulk actions')
 // Dividers are structural, never actions.
 const DIVIDER_KEYS = /^d[\w-]*$/
 
-// `sort:<key>` entries are produced from a template literal and dispatched by
-// the handler's default branch, so both sides are normalised to `sort:*`.
-const normalise = (k: string) => (k.startsWith('sort:') ? 'sort:*' : k)
+/*
+ * `sort:<key>` and `color:<key>` entries are produced from template literals and
+ * dispatched by the handler's default branch, so both sides collapse to a single
+ * wildcard key. Comparing the individual values would mean listing every palette
+ * entry here and updating this file whenever the palette changes.
+ */
+const normalise = (k: string) =>
+  k.startsWith('sort:') ? 'sort:*' : k.startsWith('color:') ? 'color:*' : k
 
 const offered = new Set([
   ...[...optionsBlock.matchAll(/key:\s*'([a-z:-]+)'/g)].map((m) => normalise(m[1]!)),
   ...(/key:\s*`sort:\$\{/.test(optionsBlock) ? ['sort:*'] : []),
+  ...(/key:\s*`color:\$\{/.test(optionsBlock) ? ['color:*'] : []),
 ])
 const handled = new Set([
   ...[...handlerBlock.matchAll(/case\s*'([a-z:-]+)':/g)].map((m) => normalise(m[1]!)),
   ...(/key\.startsWith\('sort:'\)/.test(handlerBlock) ? ['sort:*'] : []),
+  ...(/key\.startsWith\('color:'\)/.test(handlerBlock) ? ['color:*'] : []),
 ])
 
 // Keys that intentionally do nothing: separators, disabled placeholders, and
-// `sort` itself, which is a submenu parent rather than an action.
-const INERT = new Set(['noop', 'sort'])
+// the submenu parents (`sort`, `colour`), which open children rather than act.
+const INERT = new Set(['noop', 'sort', 'color'])
 
 describe('trash menu', () => {
   const trash = readFileSync(resolve(__dirname, '../../app/pages/trash.vue'), 'utf8')

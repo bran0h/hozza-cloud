@@ -53,16 +53,26 @@ export function useProfile() {
   const isAdmin = computed(() => profile.value?.role === 'admin')
 
   /**
-   * Re-reads the profile.
+   * Re-reads the profile, keeping the old value on screen while it happens.
    *
-   * Usage changes every time something is uploaded or deleted, and a stale
-   * meter is worse than none — it would still read "half full" while an upload
-   * is being refused.
+   * Clearing it first made every consumer unmount for the length of the
+   * request: during a batch of uploads the storage meter and the admin button
+   * blinked out and back on each one, because `isAdmin` was briefly false and
+   * the meter had no quota to draw.
+   *
+   * Stale for a moment beats absent for a moment. A failure keeps the old
+   * value too, since a lost refresh is not news about the account.
    */
   async function refresh() {
-    profile.value = null
-    pending.value = null
-    return load()
+    try {
+      const fresh = await $fetch<Profile>('/api/me', {
+        headers: import.meta.server ? useRequestHeaders(['cookie']) : undefined,
+      })
+      profile.value = fresh
+      return fresh
+    } catch {
+      return profile.value
+    }
   }
 
   return { profile, load, refresh, isAdmin }

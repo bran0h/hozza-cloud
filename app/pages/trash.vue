@@ -113,6 +113,9 @@ function onMenuSelect(key: string) {
 }
 
 async function restore() {
+  // The toolbar button disables itself while loading; the context menu does not.
+  if (busy.value) return
+
   busy.value = true
   try {
     const res = await $fetch<{ skipped: unknown[] }>('/api/trash/restore', {
@@ -136,13 +139,19 @@ function confirmPurge(all = false) {
     : selectedCount.value
   if (!n) return
 
-  dialog.error({
+  /*
+   * `d.loading` as well as the page's own `busy`: the flag reaches the toolbar
+   * buttons, but naive-ui leaves the dialog's own button enabled while it awaits
+   * the handler — so this one could still be clicked repeatedly.
+   */
+  const d = dialog.error({
     title: all ? 'Empty the trash?' : 'Delete permanently?',
     content: `${n} item${n === 1 ? '' : 's'} will be deleted for good, along with the stored files. This cannot be undone.`,
     positiveText: 'Delete permanently',
     negativeText: 'Cancel',
     onPositiveClick: async () => {
       busy.value = true
+      d.loading = true
       try {
         await $fetch('/api/trash/purge', {
           method: 'POST',
@@ -157,6 +166,7 @@ function confirmPurge(all = false) {
         message.error(e?.data?.message ?? 'Could not delete')
       } finally {
         busy.value = false
+        d.loading = false
       }
     },
   })

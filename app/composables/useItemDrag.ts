@@ -21,6 +21,18 @@ export function isInternalDrag(e: DragEvent): boolean {
   return Array.from(e.dataTransfer?.types ?? []).includes(ITEM_DRAG_MIME)
 }
 
+/**
+ * True when the drag carries files from outside the browser.
+ *
+ * `types` includes 'Files' during dragover, where the files themselves are not
+ * yet readable — which is exactly when a folder has to decide whether to offer
+ * itself as a destination.
+ */
+export function isFileDrag(e: DragEvent): boolean {
+  const types = Array.from(e.dataTransfer?.types ?? [])
+  return types.includes('Files') && !types.includes(ITEM_DRAG_MIME)
+}
+
 export function useItemDrag() {
   /*
    * What is being dragged, mirrored in module state.

@@ -2424,6 +2424,73 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── duplicates ──────────────────────────────────────────────────────────────
+/*
+ * Two rows with the same checksum and size are the same bytes. The checksum is
+ * storage's ETag, so this suite sets it directly — it never writes objects.
+ */
+{
+  const mk = async (name) => {
+    const up = await api(`/api/folders/${photosId}/uploads`, {
+      method: 'POST',
+      body: JSON.stringify({ name, sizeBytes: png.length, mimeType: 'image/png' }),
+    })
+    await markReady(up.body?.fileId, png.length)
+    return up.body?.fileId
+  }
+
+  const a1 = await mk('twin-a.png')
+  const a2 = await mk('twin-b.png')
+  const lone = await mk('only-one.png')
+
+  await sql.query(`update public.files set checksum = 'deadbeef' where id = any($1)`, [[a1, a2]])
+  await sql.query(`update public.files set checksum = 'cafebabe' where id = $1`, [lone])
+
+  r = await api('/api/duplicates')
+  const group = (r.body?.groups ?? []).find((g) => g.checksum === 'deadbeef')
+  check(
+    'identical checksums are grouped',
+    group?.copies?.length === 2,
+    `${group?.copies?.length ?? 0} copies`,
+  )
+  check(
+    'and the group reports what keeping one would free',
+    group?.reclaimableBytes === png.length,
+    `${group?.reclaimableBytes} bytes`,
+  )
+  check(
+    'a file with no twin is not listed',
+    !(r.body?.groups ?? []).some((g) => g.checksum === 'cafebabe'),
+    'excluded',
+  )
+
+  // Same checksum, different size: not the same bytes.
+  await sql.query(`update public.files set size_bytes = size_bytes + 1 where id = $1`, [a2])
+  r = await api('/api/duplicates')
+  check(
+    'a size mismatch breaks the group',
+    !(r.body?.groups ?? []).some((g) => g.checksum === 'deadbeef'),
+    'size is part of the key',
+  )
+
+  // Somebody else's identical file is their business.
+  const friendDup = await asFriend('/api/duplicates')
+  check(
+    "another account sees none of the caller's copies",
+    (friendDup.body?.groups ?? []).length === 0,
+    `${friendDup.body?.groups?.length ?? 0} groups`,
+  )
+
+  const anonDup = await fetch(`${BASE}/api/duplicates`, { redirect: 'manual' })
+  check(
+    'and it needs a session',
+    anonDup.status === 401 || anonDup.status === 302,
+    `HTTP ${anonDup.status}`,
+  )
+
+  await sql.query('delete from public.files where id = any($1)', [[a1, a2, lone]])
+}
+
 // ── link activity ───────────────────────────────────────────────────────────
 /*
  * "Has anyone opened this?" — the column existed from the start and was never

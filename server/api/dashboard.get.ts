@@ -69,7 +69,28 @@ export default defineEventHandler(async (event) => {
 
   const parentName = new Map((parents ?? []).map((p: any) => [p.id, p.name]))
 
+  /*
+   * How many sets of identical files exist. Counted here rather than fetched
+   * separately because the dashboard's whole purpose is one round trip — and a
+   * count is all a tile needs.
+   */
+  const { data: checksums } = await db
+    .from('files')
+    .select('checksum, size_bytes')
+    .eq('owner_id', user.id)
+    .eq('status', 'ready')
+    .is('deleted_at', null)
+    .not('checksum', 'is', null)
+
+  const seen = new Map<string, number>()
+  for (const f of checksums ?? []) {
+    const key = `${f.checksum}:${f.size_bytes}`
+    seen.set(key, (seen.get(key) ?? 0) + 1)
+  }
+  const duplicateSets = [...seen.values()].filter((n) => n > 1).length
+
   return {
+    duplicateSets,
     storage: {
       usedBytes: Number(profile?.used_bytes ?? 0),
       quotaBytes: Number(profile?.quota_bytes ?? 0),

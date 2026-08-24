@@ -30,6 +30,8 @@ const emit = defineEmits<{
   dragstart: [DragEvent]
   dragend: []
   drop: [DragEvent]
+  /** Files dropped from outside the browser, to be uploaded into this folder. */
+  dropFiles: [DragEvent]
 }>()
 
 const drag = useItemDrag()
@@ -37,8 +39,21 @@ const drag = useItemDrag()
 const over = ref(false)
 // Files are not destinations; only a folder row can receive a drop.
 const accepts = computed(() => props.kind === 'folder' && drag.canDropInto(props.item.id))
+// Files can only be uploaded into a folder, never onto a file.
+const acceptsFiles = computed(() => props.kind === 'folder')
 
 function onDragOver(e: DragEvent) {
+  /*
+   * Two kinds of drag land here. An in-app one is a move; one carrying files
+   * from the desktop is an upload into *this* folder rather than the one being
+   * viewed, which is what dropping onto something means everywhere else.
+   */
+  if (isFileDrag(e) && acceptsFiles.value) {
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    over.value = true
+    return
+  }
   if (!isInternalDrag(e) || !accepts.value) return
   e.preventDefault()
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
@@ -52,6 +67,15 @@ function onDragEnd() {
 
 function onDrop(e: DragEvent) {
   over.value = false
+
+  if (isFileDrag(e) && acceptsFiles.value) {
+    // Or the page's handler treats it as a drop on the current folder.
+    e.preventDefault()
+    e.stopPropagation()
+    emit('dropFiles', e)
+    return
+  }
+
   if (!isInternalDrag(e) || !accepts.value) return
   // Or the page's upload handler treats it as files from the desktop.
   e.preventDefault()

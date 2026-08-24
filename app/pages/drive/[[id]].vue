@@ -418,9 +418,10 @@ async function onDrop(e: DragEvent) {
  * Recreates any directory structure the entries carry, then queues each file
  * into the folder it belongs in.
  */
-async function startUpload(entries: UploadEntry[]) {
+async function startUpload(entries: UploadEntry[], into?: string) {
   if (!entries.length || !data.value) return
-  const target = data.value.folder.id
+  // `into` is a folder that was dropped on; otherwise the one being viewed.
+  const target = into ?? data.value.folder.id
   const dirs = directoriesIn(entries)
 
   if (!dirs.length) {
@@ -628,6 +629,23 @@ function onDragStart(e: DragEvent, id: string) {
   if (!selection.has(id)) selection.clear()
   const targets = selection.has(id) ? moveTargets() : moveTargets(id)
   drag.start(e, targets)
+}
+
+/**
+ * Files dragged from the desktop onto a folder.
+ *
+ * Dropping *on* something means "into that thing" everywhere else, and the
+ * alternative was silently uploading to whatever folder happened to be open.
+ */
+async function onFilesDroppedInto(e: DragEvent, targetFolderId: string) {
+  dragging.value = false
+  if (!canWrite.value || !e.dataTransfer) return
+
+  // The DataTransfer is neutered once the handler yields, so read it first.
+  const entries = await entriesFromDrop(e.dataTransfer)
+  if (!entries.length) return
+
+  void startUpload(entries, targetFolderId)
 }
 
 async function onDropInto(e: DragEvent, targetFolderId: string) {
@@ -1346,6 +1364,7 @@ function confirmDelete() {
                 @dragstart="onDragStart($event, f.id)"
                 @dragend="drag.end()"
                 @drop="onDropInto($event, f.id)"
+                @drop-files="onFilesDroppedInto($event, f.id)"
               />
             </div>
           </section>
@@ -1392,6 +1411,7 @@ function confirmDelete() {
               @dragstart="onDragStart($event, f.id)"
               @dragend="drag.end()"
               @drop="onDropInto($event, f.id)"
+              @drop-files="onFilesDroppedInto($event, f.id)"
             />
             <BrowserPendingRow v-for="u in pendingUploads" :key="u.id" :item="u" />
             <BrowserItemRow

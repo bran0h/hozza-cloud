@@ -4,6 +4,39 @@ export type SortKey = 'name' | 'type' | 'size' | 'owner' | 'created' | 'modified
 export type SortDir = 'asc' | 'desc'
 export type ViewMode = 'grid' | 'list'
 
+/**
+ * How many columns the grid should use.
+ *
+ * `auto` fits as many cards as the width allows, which is right for most people
+ * and every phone. A fixed count is for a wide screen where the automatic
+ * answer is either too many small cards or too few large ones — a judgement no
+ * media query can make for someone.
+ */
+export type GridColumns = 'auto' | number
+
+/** One to twelve. One is a legitimate choice on a wide screen: big previews. */
+export const GRID_COLUMNS_MIN = 1
+export const GRID_COLUMNS_MAX = 12
+
+/** What a new visitor gets, until they choose otherwise. */
+export const GRID_COLUMNS_DEFAULT: GridColumns = 8
+
+export const GRID_COLUMN_CHOICES: GridColumns[] = [
+  'auto',
+  ...Array.from(
+    { length: GRID_COLUMNS_MAX - GRID_COLUMNS_MIN + 1 },
+    (_, i) => i + GRID_COLUMNS_MIN,
+  ),
+]
+
+/** Keeps a stale or hand-edited cookie from producing a broken grid. */
+export function clampColumns(value: unknown): GridColumns {
+  if (value === 'auto') return 'auto'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 'auto'
+  return Math.min(GRID_COLUMNS_MAX, Math.max(GRID_COLUMNS_MIN, Math.round(n)))
+}
+
 export const SORT_LABELS: Record<SortKey, string> = {
   name: 'Name',
   type: 'Type',
@@ -24,6 +57,28 @@ export function useDrivePrefs() {
   const sortKey = useCookie<SortKey>('drive-sort', { default: () => 'name', ...opts })
   const sortDir = useCookie<SortDir>('drive-dir', { default: () => 'asc', ...opts })
   const view = useCookie<ViewMode>('drive-view', { default: () => 'grid', ...opts })
+  /*
+   * Eight by default.
+   *
+   * `auto` fits as many cards as the width allows, which on a wide screen means
+   * a great many small ones. Eight is a deliberate density; the CSS only applies
+   * a fixed count above the mobile breakpoint, so a phone still fits what it can.
+   */
+  const columnsCookie = useCookie<GridColumns>('drive-columns', {
+    default: () => GRID_COLUMNS_DEFAULT,
+    ...opts,
+  })
+
+  /*
+   * Read through a clamp: the value comes from a cookie, so it can be anything
+   * — a stale option from an older build, or something typed by hand.
+   */
+  const columns = computed<GridColumns>({
+    get: () => clampColumns(columnsCookie.value),
+    set: (value) => {
+      columnsCookie.value = clampColumns(value)
+    },
+  })
 
   function toggleDir() {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
@@ -42,7 +97,7 @@ export function useDrivePrefs() {
     }
   }
 
-  return { sortKey, sortDir, view, toggleDir, setSort }
+  return { sortKey, sortDir, view, columns, toggleDir, setSort }
 }
 
 interface Sortable {

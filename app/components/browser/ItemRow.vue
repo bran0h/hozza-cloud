@@ -92,6 +92,7 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
 <template>
   <div
     data-browser-item
+    :title="item.name"
     class="browser-row"
     :class="{ 'is-selected': selected, 'opacity-60': isPending, 'is-drop-target': over }"
     role="button"

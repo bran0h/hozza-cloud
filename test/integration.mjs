@@ -2424,6 +2424,43 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── zipping a selection ─────────────────────────────────────────────────────
+/*
+ * The archive needs objects in R2, which this suite never writes — so what is
+ * checked here is the authorisation and the refusals.
+ */
+{
+  const anonSel = await fetch(`${BASE}/api/download/zip?folders=${photosId}`, {
+    redirect: 'manual',
+  })
+  check(
+    'zipping a selection needs a session',
+    anonSel.status === 401 || anonSel.status === 302,
+    `HTTP ${anonSel.status}`,
+  )
+
+  r = await api('/api/download/zip')
+  check('an empty selection is refused', r.status === 400, `HTTP ${r.status}`)
+
+  r = await api('/api/download/zip?files=not-a-uuid')
+  check('a malformed id is not treated as one', r.status === 400, `HTTP ${r.status}`)
+
+  const many = Array.from({ length: 101 }, () => '00000000-0000-0000-0000-000000000000').join(',')
+  r = await api(`/api/download/zip?files=${many}`)
+  check(
+    'more items than a URL should carry is refused with advice',
+    r.status === 413 && /whole folder/.test(r.body?.message ?? ''),
+    `HTTP ${r.status} ${r.body?.message ?? ''}`,
+  )
+
+  const strangerSel = await asFriend(`/api/download/zip?folders=${photosId}`)
+  check(
+    'and a folder the caller cannot read',
+    strangerSel.status === 404,
+    `HTTP ${strangerSel.status} — 200 would hand a stranger the whole folder`,
+  )
+}
+
 // ── folder colours ──────────────────────────────────────────────────────────
 {
   r = await api('/api/folders', {

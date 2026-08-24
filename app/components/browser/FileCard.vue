@@ -42,6 +42,7 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
 <template>
   <div
     data-browser-item
+    :title="file.name"
     class="browser-card"
     draggable="true"
     :class="{ 'is-selected': selected, 'opacity-60': isPending }"

@@ -29,6 +29,7 @@ const user = useSupabaseUser()
 const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
+const { refresh: refreshProfile } = useProfile()
 const { sortKey, sortDir, view, toggleDir, setSort } = useDrivePrefs()
 const { enqueue, enqueueTargeted, items: uploads } = useUploader()
 
@@ -461,6 +462,11 @@ watch(
       .filter((u) => u.state === 'done' && u.row && u.folderId === listing.folder.id)
       .map((u) => u.row as any)
       .filter((row) => row && !have.has(row.id))
+
+    // Usage just changed, and a meter that still reads half-full while an
+    // upload is being refused is worse than no meter. Named apart from the
+    // listing's own refresh(), which must NOT run per upload.
+    void refreshProfile()
 
     if (!arrivals.length) return
 

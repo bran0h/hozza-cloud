@@ -69,7 +69,10 @@ describe('finished uploads are spliced, not refetched', () => {
       const watcher = src.slice(src.indexOf("u.state === 'done').length"))
       // Comments here quote the wrong pattern in order to explain it, so scan
       // the code rather than the prose.
-      const body = watcher.slice(0, watcher.indexOf('\n)')).replace(/\/\*[\s\S]*?\*\//g, '')
+      const body = watcher
+        .slice(0, watcher.indexOf('\n)'))
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '')
       expect(body, `${rel} still refetches on every upload`).not.toMatch(/refresh\(\)/)
       /*
        * A new payload object, not a property assignment: useAsyncData's data is

@@ -82,7 +82,13 @@ export default defineEventHandler(async (event) => {
       width: body.width ?? null,
       height: body.height ?? null,
       duration_seconds: body.durationSeconds ?? null,
-      checksum: body.checksum ?? null,
+      /*
+       * Storage's own ETag, in preference to anything the client claims: it is
+       * computed over the bytes that actually landed, which is the only version
+       * worth recording. `body.checksum` remains accepted so an older client
+       * does not start failing.
+       */
+      checksum: head.etag ?? body.checksum ?? null,
       // generateServerPreview already stamped the row when it succeeded; this
       // keeps the response honest about what the file now has.
       preview_status: serverPreview ?? previewStatus,

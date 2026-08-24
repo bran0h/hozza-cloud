@@ -58,6 +58,13 @@ void props
           {{ item.label }}
         </button>
 
+        <!-- The header meter is desktop-only, so on a phone this is the only
+             place usage is visible at all. -->
+        <div class="border-line mt-3 border-t pt-3">
+          <NText depth="3" class="mb-1.5 block text-xs">Storage</NText>
+          <StorageMeter compact />
+        </div>
+
         <div class="border-line mt-3 flex items-center justify-between border-t pt-3">
           <NText depth="3" class="text-xs">Appearance</NText>
           <ThemeToggle />

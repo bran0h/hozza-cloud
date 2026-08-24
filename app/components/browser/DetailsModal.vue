@@ -97,7 +97,13 @@ const rows = computed(() => {
     ['Dimensions', dimensions.value],
     ['Duration', formatDuration(d.durationSeconds)],
     ['Preview', PREVIEW_LABEL[d.previewStatus] ?? d.previewStatus],
-    ['Checksum', d.checksum],
+    /*
+     * Named for what it is. Storage reports the MD5 of the content for a
+     * single-part upload, but `<hash>-<partCount>` for a multipart one — so
+     * calling every value a checksum would be a claim the second kind does not
+     * support.
+     */
+    [d.checksum?.includes('-') ? 'ETag (multipart)' : 'Checksum (MD5)', d.checksum],
     ['Your access', d.permission],
   ].filter(([, v]) => v != null && v !== '')
 })
@@ -155,7 +161,14 @@ const rows = computed(() => {
                 round
                 class="flex-none"
               />
-              <span :class="label === 'Checksum' ? 'font-mono text-xs' : ''">{{ value }}</span>
+              <span
+                :class="
+                  label.startsWith('Checksum') || label.startsWith('ETag')
+                    ? 'font-mono text-xs'
+                    : ''
+                "
+                >{{ value }}</span
+              >
               <NText
                 v-if="label === 'Owner' && details.owner?.full_name && details.owner?.email"
                 depth="3"

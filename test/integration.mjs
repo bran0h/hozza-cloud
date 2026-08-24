@@ -626,9 +626,14 @@ check(
     JSON.stringify(r.body),
   )
 
-  r = await api(`/api/folders/${inner}`, {
+  /*
+   * The same cycle through the single-item endpoint: `outer` into its own
+   * child. (Moving `inner` into `outer` would be a no-op, since that is already
+   * its parent — which is what this check was accidentally asserting.)
+   */
+  r = await api(`/api/folders/${outer}`, {
     method: 'PATCH',
-    body: JSON.stringify({ parentId: outer }),
+    body: JSON.stringify({ parentId: inner }),
   })
   check('the single-item move refuses the same thing', r.status === 400, `HTTP ${r.status}`)
 
@@ -1489,6 +1494,61 @@ a = await anon(`/api/share/${pwToken}/verify`, {
 })
 check('wrong password rejected', a.status === 401, `HTTP ${a.status}`)
 
+/*
+ * The 400ms floor slows a guess; it does not stop one. Ten failures in the
+ * window and the link stops answering — on a link of its own, so the password
+ * test above keeps working.
+ */
+{
+  const victim = await api(`/api/folders/${photosId}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({ audience: 'public', permission: 'read', password: 'hunter22' }),
+  })
+  const bruteToken = victim.body?.token
+
+  let last = null
+  for (let i = 0; i < 11; i++) {
+    last = await anon(`/api/share/${bruteToken}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ password: `guess-${i}` }),
+    })
+  }
+  check(
+    'a run of wrong passwords stops the link answering',
+    last?.status === 429,
+    `HTTP ${last?.status} after 11 attempts — 401 would mean unlimited guesses`,
+  )
+
+  // Locked out even with the right password, which is what makes it a lock.
+  const withCorrect = await anon(`/api/share/${bruteToken}/verify`, {
+    method: 'POST',
+    body: JSON.stringify({ password: 'hunter22' }),
+  })
+  check(
+    'and the correct password does not bypass the lock',
+    withCorrect.status === 429,
+    `HTTP ${withCorrect.status}`,
+  )
+
+  // Per share: a different link is unaffected by that one's failures.
+  const other = await anon(`/api/share/${pwToken}/verify`, {
+    method: 'POST',
+    body: JSON.stringify({ password: 'hunter22' }),
+  })
+  check(
+    'another link is not locked by it',
+    other.status === 200,
+    `HTTP ${other.status} — sharing one counter across links would be a way to lock the app`,
+  )
+
+  const trail = await api('/api/admin/audit?action=share.password')
+  check(
+    'the attempts are visible in the audit trail afterwards',
+    (trail.body?.events?.length ?? 0) >= 10,
+    `${trail.body?.events?.length ?? 0} recorded`,
+  )
+}
+
 const okRes = await fetch(`${BASE}/api/share/${pwToken}/verify`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
@@ -1616,8 +1676,12 @@ check(
     })
   ).body
 
+  /*
+   * Signed in, because writing through a link needs an account now — this block
+   * is about a trashed folder closing the link, and a 401 would mask that.
+   */
   const upload = (folderId) =>
-    anon(`/api/share/${link.token}/uploads`, {
+    api(`/api/share/${link.token}/uploads`, {
       method: 'POST',
       body: JSON.stringify({ folderId, name: 'a.png', sizeBytes: 9, mimeType: 'image/png' }),
     })

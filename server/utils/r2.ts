@@ -108,7 +108,20 @@ function contentDisposition(kind: 'inline' | 'attachment', name?: string): strin
 export async function headObject(key: string) {
   try {
     const out = await r2().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }))
-    return { size: Number(out.ContentLength ?? 0), contentType: out.ContentType ?? null }
+    return {
+      size: Number(out.ContentLength ?? 0),
+      contentType: out.ContentType ?? null,
+      /*
+       * For a single-part upload this is the MD5 of the content, which is a
+       * free integrity check — the browser has no streaming digest, so hashing
+       * a multi-gigabyte file client-side is not an option.
+       *
+       * For a multipart upload it is `<hash>-<partCount>` instead: still a
+       * stable identifier for that object, but not a hash of the bytes, so it
+       * must not be presented as one.
+       */
+      etag: out.ETag?.replace(/^"|"$/g, '') ?? null,
+    }
   } catch (err: any) {
     if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NotFound') return null
     throw err

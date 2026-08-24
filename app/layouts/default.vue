@@ -63,6 +63,9 @@ const searchShortcut = computed(() => {
             {{ user?.email }}
           </span>
 
+          <!-- Context about the account, like the address beside it. -->
+          <StorageMeter />
+
           <NTooltip :delay="400">
             <template #trigger>
               <NButton quaternary size="small" aria-label="Search" @click="search.show()">

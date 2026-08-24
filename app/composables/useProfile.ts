@@ -52,5 +52,18 @@ export function useProfile() {
 
   const isAdmin = computed(() => profile.value?.role === 'admin')
 
-  return { profile, load, isAdmin }
+  /**
+   * Re-reads the profile.
+   *
+   * Usage changes every time something is uploaded or deleted, and a stale
+   * meter is worse than none — it would still read "half full" while an upload
+   * is being refused.
+   */
+  async function refresh() {
+    profile.value = null
+    pending.value = null
+    return load()
+  }
+
+  return { profile, load, refresh, isAdmin }
 }

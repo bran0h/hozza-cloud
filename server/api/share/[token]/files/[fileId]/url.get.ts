@@ -1,4 +1,4 @@
-import { PRESIGN_TTL, isInlineSafe } from '~~/shared/constants'
+import { PRESIGN_TTL, effectiveMimeType, isInlineSafe } from '~~/shared/constants'
 
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token')!
@@ -21,7 +21,8 @@ export default defineEventHandler(async (event) => {
   }
 
   const isThumb = variant === 'thumb'
-  const mime = isThumb ? 'image/webp' : file.mime_type
+  // Same extension fallback as the signed-in route, for the same reason.
+  const mime = isThumb ? 'image/webp' : effectiveMimeType(file.mime_type, file.extension)
   // Same stored-XSS guard as the signed-in path — arguably more important here,
   // since the visitor is anonymous and the link may be widely circulated.
   const disposition = download || !isInlineSafe(mime) ? 'attachment' : 'inline'

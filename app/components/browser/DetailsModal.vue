@@ -123,12 +123,10 @@ const rows = computed(() => {
             :alt="''"
             class="size-14 flex-none rounded-lg object-cover"
           />
-          <img
+          <BrowserFileTypeIcon
             v-else
             :src="isFolder ? '/icons/filetypes/folder.svg' : '/icons/filetypes/generic.svg'"
-            :alt="''"
             class="size-11 flex-none opacity-85"
-            aria-hidden="true"
           />
           <div class="flex min-w-0 flex-wrap items-center gap-2">
             <NText strong>

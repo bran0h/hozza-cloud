@@ -200,14 +200,12 @@ onBeforeUnmount(() => {
               @click="openHit(hit)"
               @mouseenter="active = i"
             >
-              <img
+              <BrowserFileTypeIcon
                 :src="
                   hit.kind === 'folder'
                     ? '/icons/filetypes/folder.svg'
                     : resolveIcon(hit.mime_type ?? '', hit.extension ?? null)
                 "
-                alt=""
-                aria-hidden="true"
                 class="size-6 flex-none"
               />
               <span class="min-w-0 flex-1 truncate text-[13px]">{{ hit.name }}</span>

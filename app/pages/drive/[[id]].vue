@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownOption } from 'naive-ui'
 import {
-  useLoadingBar,
+  NAlert,
   NBreadcrumb,
   NBreadcrumbItem,
   NButton,
@@ -31,7 +31,6 @@ const user = useSupabaseUser()
 const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
-const loadingBar = useLoadingBar()
 const { sortKey, sortDir, view, toggleDir, setSort } = useDrivePrefs()
 const { enqueue, enqueueTargeted, items: uploads } = useUploader()
 
@@ -60,13 +59,6 @@ onMounted(() => {
   void loadIcons()
 })
 
-// Navigation is covered by NavigationProgress; this also catches refreshes
-// after an upload, delete or rename, which fire no route hooks.
-watch(pending, (busy) => {
-  if (import.meta.server) return
-  if (busy) loadingBar.start()
-  else loadingBar.finish()
-})
 useHead({ title: () => data.value?.folder.name ?? 'Drive' })
 
 /*
@@ -196,6 +188,76 @@ function openFolder(id: string) {
  * folder you were in and shows a bare presigned URL. It opens in place now, and
  * arrow keys walk the folder's files.
  */
+const { remember, trailFor, ownerLabelFor } = useFolderTrail()
+
+// Every listing teaches us a little more of the tree.
+watch(data, (listing) => {
+  if (listing) remember(listing)
+})
+
+/** Set by the API only when this drive is not the caller's own. */
+const belongsTo = computed(() => (data.value?.folder as any)?.belongsTo ?? null)
+
+/*
+ * The first breadcrumb is the root of *this* drive, which is not always mine.
+ *
+ * It used to link to /drive unconditionally, so an admin three folders deep in
+ * someone else's drive clicked the root and landed in their own — losing the
+ * account they were looking at with no way back except the admin list.
+ */
+const driveRootId = computed(() => {
+  if (!data.value || data.value.isVirtual) return null
+  return data.value.breadcrumbs[0]?.id ?? data.value.folder.id ?? null
+})
+
+const rootCrumbLabel = computed(() => {
+  if (data.value?.isVirtual) return 'Shared with me'
+  const owner = belongsTo.value
+  if (owner) return `${owner.name || owner.email || 'Another account'}`
+  return 'My Drive'
+})
+
+interface Crumb {
+  /** null means "my own drive root", which is a route rather than a folder id. */
+  id: string | null
+  name: string
+}
+
+/*
+ * One list, from either the response or memory.
+ *
+ * While a folder is loading there is no response to build from, and the trail
+ * used to fall back to the single word "My Drive" — so every click flattened
+ * the breadcrumb for as long as the request took.
+ */
+const crumbs = computed<Crumb[]>(() => {
+  const d = data.value
+
+  if (d) {
+    const list: Crumb[] = [
+      { id: belongsTo.value ? driveRootId.value : null, name: rootCrumbLabel.value },
+    ]
+    for (const crumb of (d.breadcrumbs ?? []).slice(1))
+      list.push({ id: crumb.id, name: crumb.name })
+    if (!d.isRoot) list.push({ id: d.folder.id, name: d.folder.name })
+    return list
+  }
+
+  const guess = trailFor(folderKey.value)
+  if (!guess) return [{ id: null, name: 'My Drive' }]
+
+  const owner = ownerLabelFor(folderKey.value)
+  const [root, ...rest] = guess
+  return [
+    { id: owner ? root!.id : null, name: owner ?? 'My Drive' },
+    ...rest.map((c) => ({ id: c.id, name: c.name })),
+  ]
+})
+
+function openCrumb(crumb: Crumb) {
+  return crumb.id ? openFolder(crumb.id) : navigateTo('/drive')
+}
+
 const viewerIndex = ref<number | null>(null)
 
 // Only the files the viewer can actually step through: a pending upload has no
@@ -612,8 +674,7 @@ function confirmDelete() {
 
 <template>
   <div
-    class="relative min-h-[calc(100vh-104px)] transition-opacity duration-150 delay-[120ms] motion-reduce:transition-none"
-    :class="pending ? 'pointer-events-none opacity-55' : ''"
+    class="relative min-h-[calc(100vh-104px)]"
     :aria-busy="pending"
     @dragenter.prevent="onDragEnter"
     @dragleave.prevent="onDragLeave"
@@ -621,6 +682,24 @@ function confirmDelete() {
     @drop.prevent="onDrop"
     @contextmenu.prevent="openContextMenu($event)"
   >
+    <!--
+      An admin resolves to 'owner' on every folder, so this page can just as
+      easily be someone else's drive. Saying so is the difference between
+      "browsing an account" and renaming a stranger's files by accident.
+    -->
+    <NAlert
+      v-if="belongsTo"
+      type="warning"
+      :bordered="false"
+      class="mb-4"
+      :title="`You are viewing ${belongsTo.name || belongsTo.email || 'another account'}'s files`"
+    >
+      <div class="flex flex-wrap items-center gap-3 text-xs">
+        <span>Anything you change here changes their drive. This visit is in the audit log.</span>
+        <NButton size="tiny" secondary @click="navigateTo('/drive')"> Back to my drive </NButton>
+      </div>
+    </NAlert>
+
     <div v-if="error" class="grid place-items-center py-16">
       <NEmpty :description="(error as any)?.data?.message ?? 'Could not open this folder'" />
     </div>
@@ -630,18 +709,12 @@ function confirmDelete() {
         class="mb-5 flex flex-wrap items-center justify-between gap-4 max-[760px]:flex-col max-[760px]:items-stretch max-[760px]:gap-2.5"
       >
         <NBreadcrumb>
-          <NBreadcrumbItem @click="navigateTo('/drive')">
-            {{ data?.isVirtual ? 'Shared with me' : 'My Drive' }}
-          </NBreadcrumbItem>
           <NBreadcrumbItem
-            v-for="crumb in (data?.breadcrumbs ?? []).slice(1)"
-            :key="crumb.id"
-            @click="openFolder(crumb.id)"
+            v-for="(crumb, i) in crumbs"
+            :key="crumb.id ?? `root-${i}`"
+            @click="openCrumb(crumb)"
           >
             {{ crumb.name }}
-          </NBreadcrumbItem>
-          <NBreadcrumbItem v-if="!data?.isRoot">
-            {{ data?.folder.name }}
           </NBreadcrumbItem>
         </NBreadcrumb>
 

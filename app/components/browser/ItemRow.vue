@@ -77,7 +77,7 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
         decoding="async"
         @error="failed = true"
       />
-      <img v-else :src="iconUrl" :alt="''" class="size-6 flex-none" aria-hidden="true" />
+      <BrowserFileTypeIcon v-else :src="iconUrl" class="size-6 flex-none" />
       <NEllipsis class="label">
         {{ item.name }}
       </NEllipsis>

@@ -1,4 +1,4 @@
-import { PRESIGN_TTL, isInlineSafe } from '~~/shared/constants'
+import { PRESIGN_TTL, effectiveMimeType, isInlineSafe } from '~~/shared/constants'
 
 /**
  * Authorize, then 302 to a presigned GET.
@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
   const db = adminDb(event)
   const { data: file } = await db
     .from('files')
-    .select('id, folder_id, name, mime_type, status, preview_status')
+    .select('id, folder_id, name, mime_type, extension, status, preview_status')
     .eq('id', fileId)
     .is('deleted_at', null)
     .single()
@@ -36,7 +36,13 @@ export default defineEventHandler(async (event) => {
   }
 
   const isThumb = variant === 'thumb'
-  const mime = isThumb ? 'image/webp' : file.mime_type
+  /*
+   * The extension decides for anything stored as an octet-stream. A .mov saved
+   * with no content type was served as an attachment, so the viewer downloaded
+   * it instead of playing it — and re-uploading is not a fix anyone should have
+   * to perform.
+   */
+  const mime = isThumb ? 'image/webp' : effectiveMimeType(file.mime_type, file.extension)
 
   // Anything not on the inline allowlist is forced to download. Serving a
   // user-uploaded SVG or HTML file inline from our own origin would be stored

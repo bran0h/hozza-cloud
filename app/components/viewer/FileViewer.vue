@@ -7,6 +7,8 @@ interface ViewerFile {
   id: string
   name: string
   mime_type: string
+  /** Used when the stored content type is an uninformative octet-stream. */
+  extension?: string | null
   size_bytes?: string | number
 }
 
@@ -21,7 +23,9 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:index': [number | null] }>()
 
 const current = computed(() => (props.index === null ? null : (props.files[props.index] ?? null)))
-const kind = computed(() => (current.value ? viewerKindFor(current.value.mime_type) : 'none'))
+const kind = computed(() =>
+  current.value ? viewerKindFor(current.value.mime_type, current.value.extension) : 'none',
+)
 const src = computed(() => (current.value ? props.srcFor(current.value) : ''))
 
 /*

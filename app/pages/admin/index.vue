@@ -26,6 +26,8 @@ interface AdminUser {
   used_bytes: number
   created_at: string
   seeded_admin: boolean
+  /** Null for accounts with no drive of their own — every non-admin (§5.5). */
+  root_folder_id: string | null
 }
 
 const { data, pending, refresh } = await useFetch<{ users: AdminUser[] }>('/api/admin/users', {
@@ -130,6 +132,29 @@ const columns = computed<DataTableColumns<AdminUser>>(() => [
     width: 120,
     render: (u) => h(NText, { depth: 3, class: 'text-xs' }, () => formatDate(u.created_at)),
   },
+  {
+    title: '',
+    key: 'browse',
+    width: 90,
+    render: (u) =>
+      /*
+       * `folder_permission()` already resolves an admin to 'owner' on any
+       * folder, so this grants nothing new — it just makes the drive reachable.
+       * The listing endpoint records an `admin.browse` audit row, and the drive
+       * page shows whose files these are.
+       */
+      u.root_folder_id
+        ? h(
+            NButton,
+            {
+              size: 'tiny',
+              secondary: true,
+              onClick: () => navigateTo(`/drive/${u.root_folder_id}`),
+            },
+            () => 'Files',
+          )
+        : h(NText, { depth: 3, class: 'text-xs' }, () => 'no drive'),
+  },
 ])
 
 function formatDate(iso: string) {
@@ -183,7 +208,8 @@ function formatDate(iso: string) {
     </div>
     <NText depth="3" class="mt-3 block text-xs">
       Quotas are per account and apply to everything that account uploads. Seeded admins are listed
-      in <code>admin_emails</code> and are promoted again on every sign-in.
+      in <code>admin_emails</code> and are promoted again on every sign-in. Opening someone's files
+      is recorded in the audit log.
     </NText>
   </div>
 </template>

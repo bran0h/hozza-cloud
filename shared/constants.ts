@@ -36,6 +36,10 @@ export const INLINE_SAFE_MIME = new Set([
    */
   'video/quicktime',
   'video/ogg',
+  // An .ico cannot script, so opening one directly is harmless. SVG is
+  // deliberately absent — see VIEWABLE_IMAGE below.
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
   'audio/mpeg',
   'audio/ogg',
   'audio/wav',
@@ -76,10 +80,66 @@ export function extensionOf(name: string): string | null {
  * something scriptable, the extension wins — otherwise `evil.svg` uploaded as
  * `image/png` would come back out inline.
  */
+/**
+ * Types to derive from the extension when the browser did not name one.
+ *
+ * Unlike EXT_MIME_HINTS these do *not* override a real answer — they only fill
+ * in a blank. A `.mov` picked from some file managers arrives as
+ * `application/octet-stream`, which stored a perfectly playable video as an
+ * unknown blob: no thumbnail, and the viewer offered a download instead of
+ * playing it.
+ */
+const EXT_MIME_FALLBACKS: Record<string, string> = {
+  mov: 'video/quicktime',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  wav: 'audio/wav',
+  flac: 'audio/flac',
+  oga: 'audio/ogg',
+  ogg: 'audio/ogg',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  ico: 'image/vnd.microsoft.icon',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/plain',
+  log: 'text/plain',
+  csv: 'text/plain',
+}
+
+/** A content type that says nothing, and should not block a better guess. */
+const UNINFORMATIVE = new Set(['', 'application/octet-stream', 'binary/octet-stream'])
+
 export function resolveMimeType(name: string, claimed: string): string {
   const ext = extensionOf(name)
   if (ext && EXT_MIME_HINTS[ext]) return EXT_MIME_HINTS[ext]
+
+  const given = (claimed || '').toLowerCase()
+  if (UNINFORMATIVE.has(given) && ext && EXT_MIME_FALLBACKS[ext]) return EXT_MIME_FALLBACKS[ext]
+
   return claimed || 'application/octet-stream'
+}
+
+/**
+ * The type to treat a file as, for files already stored with a useless one.
+ *
+ * The upload path fills these in now, but rows written before that keep their
+ * `application/octet-stream`, and re-uploading a video to make it playable is
+ * not a reasonable thing to ask of anyone.
+ */
+export function effectiveMimeType(mime: string, extension?: string | null): string {
+  const given = (mime || '').toLowerCase()
+  if (!UNINFORMATIVE.has(given)) return given
+  const ext = extension?.toLowerCase()
+  return (ext && EXT_MIME_FALLBACKS[ext]) || given
 }
 
 export function isInlineSafe(mime: string): boolean {
@@ -98,15 +158,39 @@ export const MAX_FILE_NAME_LENGTH = 255
  */
 export type ViewerKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none'
 
-export function viewerKindFor(mime: string): ViewerKind {
-  const m = (mime || '').toLowerCase()
+/**
+ * Image types the viewer will put in an `<img>`.
+ *
+ * Only what browsers decode natively — a TIFF is an image by MIME and a broken
+ * image icon in practice.
+ *
+ * **SVG is here but deliberately NOT in `INLINE_SAFE_MIME`, and the difference
+ * is the whole point.** An SVG is a document that can carry script, so:
+ *
+ *  - in an `<img>` it is a passive image. No browser runs script in that
+ *    context, which is what makes previewing one safe.
+ *  - navigated to directly it *is* a document, and script in it would run with
+ *    our origin's cookies. That path keeps its `attachment` disposition, so the
+ *    browser downloads it instead of rendering it.
+ *
+ * Previewable, never navigable.
+ */
+export const VIEWABLE_IMAGE = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/svg+xml',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+])
 
-  // Only what the browser decodes natively. A TIFF is an image by MIME and a
-  // broken image icon in practice.
-  if (['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'].includes(m))
-    return 'image'
-  // SVG is an image the browser will happily execute, so it is never inlined
-  // here — the sanitizer exists for icons we control, not for user uploads.
+export function viewerKindFor(mime: string, extension?: string | null): ViewerKind {
+  // Falls back to the extension for anything stored as an unknown blob.
+  const m = effectiveMimeType(mime, extension)
+
+  if (VIEWABLE_IMAGE.has(m)) return 'image'
   /*
    * QuickTime is a container: Chrome and Safari play the H.264 that is almost
    * always inside one, Firefox often does not. Worth offering rather than

@@ -104,10 +104,8 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
     </span>
 
     <div class="browser-thumb">
-      <img
+      <BrowserFileTypeIcon
         src="/icons/filetypes/folder.svg"
-        alt=""
-        aria-hidden="true"
         class="w-[44%] max-w-[68px] opacity-90"
       />
     </div>

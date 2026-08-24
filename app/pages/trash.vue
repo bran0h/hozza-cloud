@@ -214,10 +214,10 @@ function confirmPurge(all = false) {
         <NCheckbox :checked="selectedFolders.has(f.id)" @update:checked="toggle('folder', f.id)" />
         <img src="/icons/filetypes/folder.svg" alt="" aria-hidden="true" class="size-6 flex-none" />
         <span class="min-w-0 flex-1 truncate text-[13px]">{{ f.name }}</span>
-        <NText depth="3" class="hidden text-xs sm:block">
+        <NText depth="3" class="hidden text-xs sm:block whitespace-nowrap">
           deleted {{ formatDateTime(f.deleted_at) }}
         </NText>
-        <NText depth="3" class="w-20 text-right text-xs tabular-nums">
+        <NText depth="3" class="w-20 text-right text-xs tabular-nums whitespace-nowrap">
           {{ daysLeft(f.expires_at) }}d left
         </NText>
       </label>
@@ -236,13 +236,13 @@ function confirmPurge(all = false) {
           class="size-6 flex-none"
         />
         <span class="min-w-0 flex-1 truncate text-[13px]">{{ f.name }}</span>
-        <NText depth="3" class="w-20 text-right text-xs tabular-nums">
+        <NText depth="3" class="w-20 text-right text-xs tabular-nums whitespace-nowrap">
           {{ formatBytes(f.size_bytes ?? 0) }}
         </NText>
-        <NText depth="3" class="hidden text-xs sm:block">
+        <NText depth="3" class="hidden text-xs sm:block whitespace-nowrap">
           deleted {{ formatDateTime(f.deleted_at) }}
         </NText>
-        <NText depth="3" class="w-20 text-right text-xs tabular-nums">
+        <NText depth="3" class="w-20 text-right text-xs tabular-nums whitespace-nowrap">
           {{ daysLeft(f.expires_at) }}d left
         </NText>
       </label>

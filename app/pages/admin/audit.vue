@@ -109,10 +109,10 @@ function summarise(e: AuditEvent) {
       <table class="w-full min-w-[720px] border-collapse text-left text-[13px]">
         <thead>
           <tr class="border-b border-black/10 dark:border-white/10">
-            <th class="py-2 pr-3 font-medium">When</th>
-            <th class="py-2 pr-3 font-medium">Who</th>
-            <th class="py-2 pr-3 font-medium">Action</th>
-            <th class="py-2 pr-3 font-medium">Details</th>
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">When</th>
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">Who</th>
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">Action</th>
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">Details</th>
           </tr>
         </thead>
         <tbody>
@@ -122,9 +122,16 @@ function summarise(e: AuditEvent) {
             class="border-b border-black/5 align-top dark:border-white/5"
           >
             <td class="py-2 pr-3 whitespace-nowrap opacity-70">{{ when(e.created_at) }}</td>
-            <td class="max-w-[200px] truncate py-2 pr-3">{{ e.actor_email ?? 'system' }}</td>
-            <td class="py-2 pr-3 font-mono text-xs">{{ e.action }}</td>
-            <td class="py-2 pr-3 text-xs opacity-80">{{ summarise(e) }}</td>
+            <td class="max-w-[200px] truncate py-2 pr-3 whitespace-nowrap">
+              {{ e.actor_email ?? 'system' }}
+            </td>
+            <td class="py-2 pr-3 font-mono text-xs whitespace-nowrap">{{ e.action }}</td>
+            <td
+              class="max-w-[420px] truncate py-2 pr-3 text-xs whitespace-nowrap opacity-80"
+              :title="summarise(e)"
+            >
+              {{ summarise(e) }}
+            </td>
           </tr>
         </tbody>
       </table>

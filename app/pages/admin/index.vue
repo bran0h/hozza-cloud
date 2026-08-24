@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { NButton, NDataTable, NInputNumber, NSelect, NTag, NText, useMessage } from 'naive-ui'
+import {
+  NButton,
+  NDataTable,
+  NInputNumber,
+  NSelect,
+  NTag,
+  NText,
+  NTooltip,
+  useMessage,
+} from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { formatBytes } from '~/utils/format'
 
@@ -74,9 +83,10 @@ const columns = computed<DataTableColumns<AdminUser>>(() => [
           }),
   },
   {
-    title: 'Quota',
+    // The unit belongs in the header, not repeated in every cell.
+    title: 'Quota (GiB)',
     key: 'quota',
-    width: 170,
+    width: 150,
     render: (u) =>
       h(NInputNumber, {
         value: Math.round((u.quota_bytes / GIB) * 10) / 10,
@@ -95,8 +105,6 @@ const columns = computed<DataTableColumns<AdminUser>>(() => [
           if (bytes === u.quota_bytes) return
           patch(u.id, { quotaBytes: bytes }, `Quota for ${u.email} set to ${gib} GiB`)
         },
-        formatter: (v: string | number | null) => (v === null ? '' : `${v} GiB`),
-        parse: (v: string) => Number(v.replace(/[^\d.]/g, '')) || 0,
       }),
   },
   {
@@ -136,12 +144,40 @@ function formatDate(iso: string) {
 <template>
   <div>
     <AdminNav />
+
+    <div class="mb-2 flex items-center justify-end">
+      <NTooltip :delay="400">
+        <template #trigger>
+          <NButton
+            quaternary
+            size="small"
+            aria-label="Refresh"
+            :loading="pending"
+            @click="refresh()"
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M8 2.5a5.5 5.5 0 1 0 5.24 7.2l-1.43-.47A4 4 0 1 1 8 4v1.9l3-2.45L8 1v1.5z" />
+            </svg>
+          </NButton>
+        </template>
+        Refresh
+      </NTooltip>
+    </div>
+
     <div class="overflow-x-auto">
+      <!--
+        `scroll-x` is what stops the columns collapsing into each other on a
+        narrow screen: without it the table is 100% wide and naive-ui squeezes
+        every column to fit, so the widths below are ignored exactly when they
+        matter most. With it the table keeps its natural width and the wrapper
+        scrolls.
+      -->
       <NDataTable
         :columns="columns"
         :data="data?.users ?? []"
         :loading="pending"
         :row-key="(u: AdminUser) => u.id"
+        :scroll-x="880"
         size="small"
       />
     </div>
@@ -149,6 +185,5 @@ function formatDate(iso: string) {
       Quotas are per account and apply to everything that account uploads. Seeded admins are listed
       in <code>admin_emails</code> and are promoted again on every sign-in.
     </NText>
-    <NButton class="mt-4" size="small" :loading="pending" @click="refresh()"> Refresh </NButton>
   </div>
 </template>

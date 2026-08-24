@@ -25,7 +25,18 @@ export function useProfile() {
     // Concurrent callers during the same tick share one in-flight request.
     if (pending.value) return pending.value
 
-    const req = $fetch<Profile>('/api/me')
+    /*
+     * Forward the incoming cookie during SSR.
+     *
+     * A bare $fetch on the server issues an internal request carrying none of
+     * the caller's headers, so the Supabase session is absent and /api/me
+     * answers 401. That is how a hard reload of /admin produced a 404: the
+     * middleware saw no profile, concluded "not an admin", and threw — for an
+     * actual admin. Same reason useIcons() does this.
+     */
+    const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
+
+    const req = $fetch<Profile>('/api/me', { headers })
       .then((p) => {
         profile.value = p
         return p

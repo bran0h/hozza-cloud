@@ -155,11 +155,11 @@ const PLACEHOLDER = {
       <table class="w-full min-w-[560px] border-collapse text-left text-[13px]">
         <thead>
           <tr class="border-b border-black/10 dark:border-white/10">
-            <th class="py-2 pr-3 font-medium">Icon</th>
-            <th class="py-2 pr-3 font-medium">Match</th>
-            <th class="py-2 pr-3 font-medium">Value</th>
-            <th class="py-2 pr-3 font-medium">File</th>
-            <th class="py-2" />
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">Icon</th>
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">Match</th>
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">Value</th>
+            <th class="py-2 pr-3 font-medium whitespace-nowrap">File</th>
+            <th class="py-2 whitespace-nowrap" />
           </tr>
         </thead>
         <tbody>
@@ -168,11 +168,15 @@ const PLACEHOLDER = {
             :key="rule.id"
             class="border-b border-black/5 dark:border-white/5"
           >
-            <td class="py-2 pr-3"><img :src="rule.icon_key" alt="" class="size-6" /></td>
-            <td class="py-2 pr-3">{{ TYPE_LABEL[rule.match_type] }}</td>
-            <td class="py-2 pr-3 font-mono text-xs">{{ rule.match_value }}</td>
-            <td class="max-w-[280px] truncate py-2 pr-3 text-xs opacity-70">{{ rule.icon_key }}</td>
-            <td class="py-2 text-right">
+            <td class="py-2 pr-3 whitespace-nowrap">
+              <img :src="rule.icon_key" alt="" class="size-6" />
+            </td>
+            <td class="py-2 pr-3 whitespace-nowrap">{{ TYPE_LABEL[rule.match_type] }}</td>
+            <td class="py-2 pr-3 font-mono text-xs whitespace-nowrap">{{ rule.match_value }}</td>
+            <td class="max-w-[280px] truncate py-2 pr-3 text-xs opacity-70 whitespace-nowrap">
+              {{ rule.icon_key }}
+            </td>
+            <td class="py-2 text-right whitespace-nowrap">
               <NButton text size="tiny" :disabled="busy" @click="remove(rule)"> Remove </NButton>
             </td>
           </tr>

@@ -133,6 +133,35 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
 
 <style scoped>
 /*
+ * Every cell is one line, always.
+ *
+ * `.cell` was a class with no rule behind it, so cells wrapped whenever their
+ * content did not fit — "Folder · 12 files" in a 120px column, a long date in
+ * 160px — and a wrapped cell makes that one row taller than its neighbours.
+ * The list then reads as ragged rather than as a table, worst on mobile where
+ * the columns are at their narrowest.
+ *
+ * The inner span needs its own rule: `overflow: hidden` on the cell clips the
+ * text but cannot put an ellipsis on a child's overflow.
+ */
+.cell {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cell :deep(*) {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cell :deep(.n-text) {
+  display: inline-block;
+  vertical-align: bottom;
+}
+
+/*
  * The track definition stays in CSS: it must match .list-head exactly, and a
  * test asserts the two are byte-identical. Expressing it as an arbitrary
  * Tailwind value on both would make that comparison far harder to read.
@@ -143,6 +172,8 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
 
   /* Matches .list-head — the two must stay in step or the header drifts. */
   min-width: 980px;
+  /* Uniform rows even if something inside ever measures taller. */
+  min-height: 44px;
   align-items: center;
   gap: 12px;
   padding: 8px 12px;

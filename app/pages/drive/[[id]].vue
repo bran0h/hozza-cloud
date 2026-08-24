@@ -94,7 +94,12 @@ const currentFolderShared = computed(() => ((data.value?.folder as any)?.shareCo
 
 const isEmpty = computed(
   () =>
-    !data.value?.folders.length && !data.value?.files.length && !data.value?.sharedWithMe?.length,
+    !data.value?.folders.length &&
+    !data.value?.files.length &&
+    !data.value?.sharedWithMe?.length &&
+    // A folder with files arriving is not empty. Without this the empty state
+    // covered the placeholders for the very files being dropped into it.
+    !pendingUploads.value.length,
 )
 
 // Folders always precede files, and each group is sorted independently — the
@@ -372,11 +377,52 @@ function onDragLeave() {
   }
 }
 
-// refresh the listing once the queue drains
+/*
+ * Uploads in progress, as placeholders in this folder's listing.
+ *
+ * Only this folder's: a folder upload spreads files across a whole tree, and
+ * showing a file queued for somewhere else would be a lie about where it is
+ * going.
+ */
+const pendingUploads = computed(() => {
+  const id = data.value?.folder.id
+  if (!id) return []
+  return uploads.value.filter(
+    (u) =>
+      u.folderId === id && u.state !== 'done' && u.state !== 'cancelled' && u.state !== 'error',
+  )
+})
+
+/*
+ * A finished upload is spliced into the listing we already have.
+ *
+ * Refreshing instead meant a fifty-file drop refetched the folder fifty times,
+ * and the grid re-sorted under the cursor on each one. The server hands back
+ * the row it wrote, so there is nothing to ask for.
+ */
 watch(
   () => uploads.value.filter((u) => u.state === 'done').length,
   (now, before) => {
-    if (now > before) refresh()
+    if (now <= before || !data.value) return
+
+    const listing = data.value
+    const have = new Set((listing.files ?? []).map((f: any) => f.id))
+    const arrivals = uploads.value
+      .filter((u) => u.state === 'done' && u.row && u.folderId === listing.folder.id)
+      .map((u) => u.row as any)
+      .filter((row) => row && !have.has(row.id))
+
+    if (!arrivals.length) return
+
+    /*
+     * A whole new object, not `listing.files = ...`.
+     *
+     * useAsyncData's `data` is a shallowRef in Nuxt 4, so assigning a property
+     * of the payload changes it without telling anyone: the placeholders
+     * disappeared as each upload finished and the file only appeared after a
+     * reload.
+     */
+    data.value = { ...listing, files: [...(listing.files ?? []), ...arrivals] }
   },
 )
 
@@ -905,11 +951,13 @@ function confirmDelete() {
             </div>
           </section>
 
-          <section v-if="sortedFiles.length" class="mb-7 max-[760px]:mb-5">
+          <section v-if="sortedFiles.length || pendingUploads.length" class="mb-7 max-[760px]:mb-5">
             <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
               Files
             </NText>
             <div class="browser-grid">
+              <!-- Placeholders first: what is arriving is what you are watching. -->
+              <BrowserPendingCard v-for="u in pendingUploads" :key="u.id" :item="u" />
               <BrowserFileCard
                 v-for="f in sortedFiles"
                 :key="f.id"
@@ -962,6 +1010,7 @@ function confirmDelete() {
               @open="openFolder(f.id)"
               @contextmenu="openContextMenu($event, f.id)"
             />
+            <BrowserPendingRow v-for="u in pendingUploads" :key="u.id" :item="u" />
             <BrowserItemRow
               v-for="f in sortedFiles"
               :key="f.id"

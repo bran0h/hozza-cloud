@@ -289,6 +289,52 @@ function pickFiles() {
   fileInput.value?.click()
 }
 
+/*
+ * Drag and drop, which the share view simply did not have — an upload link
+ * accepted files only through the button, while the drive next to it took a
+ * drop. Same enqueue path, authorised by the token rather than a session.
+ */
+const dragging = ref(false)
+let dragDepth = 0
+
+function onDragEnter() {
+  if (!canUpload.value) return
+  dragDepth++
+  dragging.value = true
+}
+
+function onDragLeave() {
+  dragDepth--
+  if (dragDepth <= 0) {
+    dragDepth = 0
+    dragging.value = false
+  }
+}
+
+async function onDrop(e: DragEvent) {
+  dragDepth = 0
+  dragging.value = false
+  if (!canUpload.value || !data.value || !e.dataTransfer) return
+
+  /*
+   * Files only, no directory recreation: creating the tree needs a folder
+   * endpoint per level, and a dropped folder here would silently flatten. The
+   * New folder button is the honest way to do that on a share link.
+   */
+  const files = [...e.dataTransfer.files]
+  if (files.length) enqueue(files, data.value.folder.id, { shareToken: token.value })
+}
+
+/** Uploads landing in the folder on screen, shown as placeholders. */
+const pendingUploads = computed(() => {
+  const id = data.value?.folder.id
+  if (!id) return []
+  return uploads.value.filter(
+    (u) =>
+      u.folderId === id && u.state !== 'done' && u.state !== 'cancelled' && u.state !== 'error',
+  )
+})
+
 function onPicked(e: Event) {
   const input = e.target as HTMLInputElement
   if (input.files?.length && data.value) {
@@ -297,16 +343,37 @@ function onPicked(e: Event) {
   input.value = ''
 }
 
+// Finished uploads go straight into the listing, as on the drive: refetching
+// per file re-sorted the grid under the cursor on every one.
 watch(
   () => uploads.value.filter((u) => u.state === 'done').length,
   (now, before) => {
-    if (now > before) refresh()
+    if (now <= before || !data.value) return
+
+    const listing = data.value as any
+    const have = new Set((listing.files ?? []).map((f: any) => f.id))
+    const arrivals = uploads.value
+      .filter((u) => u.state === 'done' && u.row && u.folderId === listing.folder.id)
+      .map((u) => u.row as any)
+      .filter((row) => row && !have.has(row.id))
+
+    if (!arrivals.length) return
+
+    /*
+     * A whole new object, not `listing.files = ...`.
+     *
+     * useAsyncData's `data` is a shallowRef in Nuxt 4, so assigning a property
+     * of the payload changes it without telling anyone: the placeholders
+     * disappeared as each upload finished and the file only appeared after a
+     * reload.
+     */
+    data.value = { ...listing, files: [...(listing.files ?? []), ...arrivals] }
   },
 )
 </script>
 
 <template>
-  <div class="min-h-screen" :style="{ backgroundColor: pageBg }">
+  <div class="relative min-h-screen" :style="{ backgroundColor: pageBg }">
     <header class="flex items-center justify-between border-b border-line px-5 py-3">
       <BrandLogo :height="26" />
       <div class="flex items-center gap-2">
@@ -324,8 +391,12 @@ watch(
     </header>
 
     <main
-      class="mx-auto max-w-[1200px] px-5 pt-6 pb-16"
+      class="relative mx-auto max-w-[1200px] px-5 pt-6 pb-16"
       @contextmenu.prevent="openBackgroundMenu($event)"
+      @dragenter.prevent="onDragEnter"
+      @dragleave.prevent="onDragLeave"
+      @dragover.prevent
+      @drop.prevent="onDrop"
       @touchstart.passive="bgPress.onTouchstart"
       @touchmove.passive="bgPress.onTouchmove"
       @touchend="bgPress.onTouchend"
@@ -385,7 +456,7 @@ watch(
         </div>
 
         <NEmpty
-          v-if="!sortedFolders.length && !sortedFiles.length"
+          v-if="!sortedFolders.length && !sortedFiles.length && !pendingUploads.length"
           :description="canUpload ? 'Nothing here yet — you can add files' : 'This folder is empty'"
           style="padding: 64px 0"
         >
@@ -410,11 +481,12 @@ watch(
             </div>
           </section>
 
-          <section v-if="sortedFiles.length" class="mb-7">
+          <section v-if="sortedFiles.length || pendingUploads.length" class="mb-7">
             <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
               Files
             </NText>
             <div class="browser-grid">
+              <BrowserPendingCard v-for="u in pendingUploads" :key="u.id" :item="u" />
               <BrowserFileCard
                 v-for="f in sortedFiles"
                 :key="f.id"
@@ -456,6 +528,13 @@ watch(
         @keydown.enter="createFolder"
       />
     </NModal>
+
+    <div
+      v-if="dragging"
+      class="border-brand bg-brand/8 pointer-events-none absolute inset-0 z-400 grid place-items-center rounded-xl border-2 border-dashed text-[15px] font-medium select-none"
+    >
+      <span>Drop files to upload</span>
+    </div>
 
     <ViewerFileViewer
       v-model:index="viewerIndex"

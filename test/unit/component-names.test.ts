@@ -22,24 +22,29 @@ function walk(dir: string): string[] {
   })
 }
 
-/** Mirrors Nuxt's auto-import naming, including prefix de-duplication. */
-function registeredName(file: string): string {
-  const rel = relative(COMPONENTS_DIR, file).replace(/\.vue$/, '')
-  const segments = rel.split('/').map((s) => s[0]!.toUpperCase() + s.slice(1))
-
-  let name = ''
-  for (const segment of segments) {
-    // Nuxt drops a segment the accumulated name already ends with, so
-    // share/ShareModal becomes ShareModal rather than ShareShareModal.
-    if (segment.startsWith(name) && name) name = segment
-    else if (name.endsWith(segment)) continue
-    else name += segment
-  }
-  return name
-}
-
 const componentFiles = walk(COMPONENTS_DIR).filter((f) => f.endsWith('.vue'))
-const registered = new Set(componentFiles.map(registeredName))
+
+/*
+ * The names come from Nuxt itself, not from a reimplementation of its rule.
+ *
+ * This test used to mirror the de-duplication in TypeScript, and got it wrong:
+ * it said `share/SharedFile.vue` registers as `SharedFile`, so it flagged the
+ * correct `ShareSharedFile` as unresolved — and I "fixed" the working reference
+ * into a broken one on its advice.
+ *
+ * Nuxt drops a directory prefix only when the name begins with that whole
+ * segment: `share/ShareModal` → `ShareModal`, but `share/SharedFile` →
+ * `ShareSharedFile`, because the first segment there is "Shared", not "Share".
+ * Subtleties like that are exactly what should not be guessed at, so the
+ * generated manifest is the source of truth.
+ */
+const MANIFEST = join(ROOT, '.nuxt/components.d.ts')
+
+const registered = new Set(
+  [...readFileSync(MANIFEST, 'utf8').matchAll(/^export const (\w+):/gm)]
+    .map((m) => m[1]!)
+    .filter((name) => !name.startsWith('Lazy')),
+)
 
 // Components Nuxt provides itself, plus naive-ui's, which are imported explicitly.
 const BUILT_IN =
@@ -54,10 +59,13 @@ const templateFiles = [
 describe('component references resolve', () => {
   it('finds the component files it is meant to check', () => {
     expect(componentFiles.length).toBeGreaterThan(5)
-    expect(registered.has('ShareModal')).toBe(true)
+    expect(registered.size).toBeGreaterThan(componentFiles.length - 1)
+
+    // Both halves of the rule, read from the manifest rather than assumed:
+    expect(registered.has('ShareModal'), 'a repeated prefix is dropped').toBe(true)
+    expect(registered.has('ShareShareModal'), 'and not doubled').toBe(false)
+    expect(registered.has('ShareSharedFile'), 'but "Shared" is not "Share"').toBe(true)
     expect(registered.has('BrowserFileCard')).toBe(true)
-    // The bug this test exists for:
-    expect(registered.has('ShareShareModal')).toBe(false)
   })
 
   it.each(templateFiles.map((f) => [relative(ROOT, f), f]))('%s', (_label, file) => {

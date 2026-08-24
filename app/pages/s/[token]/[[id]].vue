@@ -18,6 +18,10 @@ import {
 import type { DropdownOption } from 'naive-ui'
 import { sortItems } from '~/composables/useDrivePrefs'
 import type { FileRow, FolderRow, ShareListing } from '~~/shared/types'
+// Imported by hand for the same reason as the drive's dialog: the auto-import
+// name of anything under components/share is easy to get wrong, and wrong only
+// shows up at render time.
+import SharedFileView from '~/components/share/SharedFile.vue'
 
 definePageMeta({ layout: false })
 
@@ -45,6 +49,19 @@ const { data, error, refresh } = await useFetch<ShareListing>(() => endpoint.val
 })
 
 await loadIcons()
+
+/*
+ * A token points at a folder or at a single file, and the landing endpoint says
+ * which. Everything below this line is the folder case; the file case is one
+ * component with no folder, breadcrumb or owner in sight.
+ */
+/*
+ * A token points at a folder or a single file, and a file share carries no
+ * folder at all — so every `data.folder` read below has to allow for its
+ * absence. Reading `data.value?.folder.id` threw "Cannot read properties of
+ * undefined" and took the whole page down before it could render the file.
+ */
+const isFileShare = computed(() => (data.value as any)?.kind === 'file')
 
 const status = computed(() => (error.value as any)?.statusCode ?? null)
 const needsPassword = computed(() => status.value === 401)
@@ -170,7 +187,7 @@ const menuOptions = computed<DropdownOption[]>(() => {
   if (!t) {
     // Downloading the folder you are looking at works on a read-only link too:
     // it is a read, and it is often the whole reason the link was sent.
-    const folder = data.value?.folder.id
+    const folder = data.value?.folder?.id
       ? [{ label: 'Download this folder as zip', key: 'zip' }]
       : []
 
@@ -237,7 +254,7 @@ function onMenuSelect(key: string) {
  * through JavaScript would mean holding all of it in memory before saving.
  */
 function downloadZip(folderId: string | null) {
-  const id = folderId ?? data.value?.folder.id
+  const id = folderId ?? data.value?.folder?.id
   if (!id) return
   window.location.href = `/api/share/${token.value}/folders/${id}/zip`
 }
@@ -357,7 +374,7 @@ function isCrumbTarget(id: string | null): boolean {
 
 function onCrumbDragOver(e: DragEvent, id: string | null) {
   if (!id || !isInternalDrag(e) || !drag.canDropInto(id)) return
-  if (id === data.value?.folder.id) return
+  if (id === data.value?.folder?.id) return
   e.preventDefault()
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
   crumbOver.value = id
@@ -383,7 +400,7 @@ async function createFolder() {
   try {
     await $fetch(`/api/share/${token.value}/folders`, {
       method: 'POST',
-      body: { parentId: data.value.folder.id, name },
+      body: { parentId: data.value.folder!.id, name },
     })
     showNewFolder.value = false
     newFolderName.value = ''
@@ -496,12 +513,12 @@ async function onDrop(e: DragEvent) {
    * New folder button is the honest way to do that on a share link.
    */
   const files = [...e.dataTransfer.files]
-  if (files.length) enqueue(files, data.value.folder.id, { shareToken: token.value })
+  if (files.length) enqueue(files, data.value.folder!.id, { shareToken: token.value })
 }
 
 /** Uploads landing in the folder on screen, shown as placeholders. */
 const pendingUploads = computed(() => {
-  const id = data.value?.folder.id
+  const id = data.value?.folder?.id
   if (!id) return []
   return uploads.value.filter(
     (u) =>
@@ -512,7 +529,7 @@ const pendingUploads = computed(() => {
 function onPicked(e: Event) {
   const input = e.target as HTMLInputElement
   if (input.files?.length && data.value) {
-    enqueue(input.files, data.value.folder.id, { shareToken: token.value })
+    enqueue(input.files, data.value.folder!.id, { shareToken: token.value })
   }
   input.value = ''
 }
@@ -670,6 +687,13 @@ watch(
         description="It may have been revoked, or the address may be wrong."
       />
 
+      <!-- One file: no listing, no toolbar, nothing about its surroundings. -->
+      <SharedFileView
+        v-else-if="isFileShare && (data as any)?.file"
+        :token="token"
+        :file="(data as any).file"
+      />
+
       <template v-else-if="data">
         <div class="mb-5 flex flex-wrap items-center justify-between gap-4 select-none">
           <!-- Drop targets as well as links: dragging up the tree is how you
@@ -682,7 +706,7 @@ watch(
               @dragleave="crumbOver = null"
               @drop="onCrumbDrop($event, data.breadcrumbs[0]?.id ?? null)"
             >
-              {{ data.breadcrumbs.length || !data.isRoot ? 'Shared' : data.folder.name }}
+              {{ data.breadcrumbs?.length || !data.isRoot ? 'Shared' : data.folder?.name }}
             </NBreadcrumbItem>
             <NBreadcrumbItem
               v-for="crumb in data.breadcrumbs.slice(1)"
@@ -696,7 +720,7 @@ watch(
               {{ crumb.name }}
             </NBreadcrumbItem>
             <NBreadcrumbItem v-if="!data.isRoot">
-              {{ data.folder.name }}
+              {{ data.folder?.name }}
             </NBreadcrumbItem>
           </NBreadcrumb>
 

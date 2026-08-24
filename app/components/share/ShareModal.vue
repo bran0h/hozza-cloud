@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { NModal, NSpin, NTabPane, NTabs, NText, useMessage } from 'naive-ui'
 
+/**
+ * Sharing a folder. A single file has its own dialog (ShareFileModal): half of
+ * what belongs here — who may upload, invitations by email — means nothing for
+ * one file, and a shared component pretending otherwise reads as broken.
+ */
 const props = defineProps<{ folderId: string; folderName: string }>()
 const show = defineModel<boolean>('show', { required: true })
 

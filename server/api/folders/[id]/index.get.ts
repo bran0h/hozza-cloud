@@ -176,6 +176,9 @@ export default defineEventHandler(async (event) => {
       .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
 
     for (const row of shares ?? []) {
+      // `folder_id` is nullable now that a share can target a file instead;
+      // those rows are somebody's file link and say nothing about this folder.
+      if (!row.folder_id) continue
       const entry = shareInfo.get(row.folder_id) ?? { links: 0, people: 0 }
       if (row.audience === 'public') entry.links++
       else entry.people++

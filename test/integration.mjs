@@ -819,13 +819,21 @@ check(
 )
 
 // ── navigation feedback ─────────────────────────────────────────────────────
-// Pages await their data in setup, so Suspense holds the current page on screen
-// until the next one resolves. Without a progress bar that reads as a freeze.
+/*
+ * The skeleton in the content area is the only loading indicator now. A second
+ * bar across the top of the window made every folder click read as a full page
+ * load, and it was the thing being complained about rather than the wait.
+ */
 const driveHtml2 = await (await fetch(`${BASE}/drive`, { headers: { cookie } })).text()
 check(
-  'the navigation progress bar is mounted',
-  /n-loading-bar-container/.test(driveHtml2),
-  'loading bar present',
+  'no progress bar across the top of the window',
+  !/n-loading-bar-container/.test(driveHtml2),
+  /n-loading-bar-container/.test(driveHtml2) ? 'still mounted' : 'gone',
+)
+check(
+  'the skeleton reports the wait instead',
+  /Loading folder contents/.test(driveHtml2),
+  'skeleton present',
 )
 check(
   'content is not blanked while loading',
@@ -858,8 +866,8 @@ check(
 // server must produce.
 check(
   'the shell carries the app chrome server-side',
-  /n-loading-bar-container/.test(html) && /Loading folder contents/.test(html),
-  'chrome + skeleton present',
+  /Loading folder contents/.test(html) && /n-layout-header/.test(html),
+  'header + skeleton present',
 )
 
 const nested = await fetch(`${BASE}/drive/${photosId}`, { headers: { cookie } })

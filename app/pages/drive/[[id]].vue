@@ -10,7 +10,6 @@ import {
   NEmpty,
   NInput,
   NModal,
-  NSpace,
   NText,
   NTooltip,
   useDialog,
@@ -718,7 +717,16 @@ function confirmDelete() {
           </NBreadcrumbItem>
         </NBreadcrumb>
 
-        <NSpace :size="10" align="center" class="min-w-0 max-[760px]:justify-start">
+        <!--
+          A plain flex row rather than NSpace: the actions need to sit against
+          the right edge on mobile (where the toolbar is a row of its own under
+          the breadcrumb), and NSpace sets its own justification as an inline
+          style that no utility can override (PLAN §8.4b).
+
+          The kebab stays on the left, everything else is pushed right by the
+          `ml-auto` on the group below.
+        -->
+        <div class="flex min-w-0 items-center gap-2.5">
           <!-- Touch has no right-click, so the background menu (sort, view,
                share this folder) needs a control of its own. -->
           <NTooltip :delay="400">
@@ -745,50 +753,88 @@ function confirmDelete() {
             Folder actions
           </NTooltip>
 
-          <NButtonGroup size="small">
-            <NButton
-              :type="view === 'grid' ? 'primary' : 'default'"
-              :ghost="view === 'grid'"
-              aria-label="Grid view"
-              @click="view = 'grid'"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                width="14"
-                height="14"
-                fill="currentColor"
-                aria-hidden="true"
+          <!-- Right-aligned as one group, so the spacing between the actions
+               is unaffected by where the row's free space is. -->
+          <div class="ml-auto flex items-center gap-2.5">
+            <NButtonGroup size="small">
+              <NButton
+                :type="view === 'grid' ? 'primary' : 'default'"
+                :ghost="view === 'grid'"
+                aria-label="Grid view"
+                @click="view = 'grid'"
               >
-                <rect x="1" y="1" width="6" height="6" rx="1.4" />
-                <rect x="9" y="1" width="6" height="6" rx="1.4" />
-                <rect x="1" y="9" width="6" height="6" rx="1.4" />
-                <rect x="9" y="9" width="6" height="6" rx="1.4" />
-              </svg>
-            </NButton>
-            <NButton
-              :type="view === 'list' ? 'primary' : 'default'"
-              :ghost="view === 'list'"
-              aria-label="List view"
-              @click="view = 'list'"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                width="14"
-                height="14"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <rect x="1" y="2" width="14" height="2" rx="1" />
-                <rect x="1" y="7" width="14" height="2" rx="1" />
-                <rect x="1" y="12" width="14" height="2" rx="1" />
-              </svg>
-            </NButton>
-          </NButtonGroup>
-
-          <NTooltip v-if="canWrite" :delay="400">
-            <template #trigger>
-              <NButton size="small" aria-label="New folder" @click="showNewFolder = true">
                 <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <rect x="1" y="1" width="6" height="6" rx="1.4" />
+                  <rect x="9" y="1" width="6" height="6" rx="1.4" />
+                  <rect x="1" y="9" width="6" height="6" rx="1.4" />
+                  <rect x="9" y="9" width="6" height="6" rx="1.4" />
+                </svg>
+              </NButton>
+              <NButton
+                :type="view === 'list' ? 'primary' : 'default'"
+                :ghost="view === 'list'"
+                aria-label="List view"
+                @click="view = 'list'"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <rect x="1" y="2" width="14" height="2" rx="1" />
+                  <rect x="1" y="7" width="14" height="2" rx="1" />
+                  <rect x="1" y="12" width="14" height="2" rx="1" />
+                </svg>
+              </NButton>
+            </NButtonGroup>
+
+            <NTooltip v-if="canWrite" :delay="400">
+              <template #trigger>
+                <NButton size="small" aria-label="New folder" @click="showNewFolder = true">
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="15"
+                    height="15"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
+                      opacity=".35"
+                    />
+                    <path d="M8.75 6.5h-1.5v1.75H5.5v1.5h1.75v1.75h1.5V9.75h1.75v-1.5H8.75z" />
+                  </svg>
+                </NButton>
+              </template>
+              New folder
+            </NTooltip>
+
+            <NDropdown
+              v-if="canWrite"
+              trigger="click"
+              :options="[
+                { label: 'Files…', key: 'files' },
+                { label: 'Folder…', key: 'folder' },
+              ]"
+              @select="(k: string) => (k === 'folder' ? pickFolder() : pickFiles())"
+            >
+              <NButton
+                size="small"
+                type="primary"
+                :loading="preparing"
+                aria-label="Upload"
+                title="Upload files or a folder"
+              >
+                <svg
+                  v-if="!preparing"
                   viewBox="0 0 16 16"
                   width="15"
                   height="15"
@@ -796,50 +842,16 @@ function confirmDelete() {
                   aria-hidden="true"
                 >
                   <path
-                    d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
-                    opacity=".35"
+                    d="M7.25 10.5V4.56L5.03 6.78 3.97 5.72 8 1.69l4.03 4.03-1.06 1.06-2.22-2.22v5.94z"
                   />
-                  <path d="M8.75 6.5h-1.5v1.75H5.5v1.5h1.75v1.75h1.5V9.75h1.75v-1.5H8.75z" />
+                  <path
+                    d="M2.5 10.5v2h11v-2H15v2A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-2z"
+                  />
                 </svg>
               </NButton>
-            </template>
-            New folder
-          </NTooltip>
-
-          <NDropdown
-            v-if="canWrite"
-            trigger="click"
-            :options="[
-              { label: 'Files…', key: 'files' },
-              { label: 'Folder…', key: 'folder' },
-            ]"
-            @select="(k: string) => (k === 'folder' ? pickFolder() : pickFiles())"
-          >
-            <NButton
-              size="small"
-              type="primary"
-              :loading="preparing"
-              aria-label="Upload"
-              title="Upload files or a folder"
-            >
-              <svg
-                v-if="!preparing"
-                viewBox="0 0 16 16"
-                width="15"
-                height="15"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  d="M7.25 10.5V4.56L5.03 6.78 3.97 5.72 8 1.69l4.03 4.03-1.06 1.06-2.22-2.22v5.94z"
-                />
-                <path
-                  d="M2.5 10.5v2h11v-2H15v2A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-2z"
-                />
-              </svg>
-            </NButton>
-          </NDropdown>
-        </NSpace>
+            </NDropdown>
+          </div>
+        </div>
       </div>
 
       <!-- First load only. During a refresh the existing content stays put and

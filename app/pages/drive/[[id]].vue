@@ -53,6 +53,20 @@ const { data, pending, error, refresh } = useFetch(() => `/api/folders/${folderK
   server: false,
 })
 
+/*
+ * A non-admin has no drive of their own (§5.5), and /drive answered with a
+ * virtual root that looked like an empty one. Their shared folders live on a
+ * page of their own now, so send them there rather than showing them a drive
+ * that is not theirs.
+ */
+watch(
+  data,
+  (listing) => {
+    if (listing?.isVirtual) navigateTo('/shared', { replace: true })
+  },
+  { immediate: true },
+)
+
 // Icons resolve to a generic fallback until this lands, so it need not block.
 onMounted(() => {
   void loadIcons()

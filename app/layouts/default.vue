@@ -35,6 +35,11 @@ async function signOut() {
 const menuOpen = ref(false)
 
 const menuItems = computed(() => [
+  { label: 'Home', run: () => navigateTo('/') },
+  // Only admins have a drive; everyone else gets the page that is theirs.
+  ...(isAdmin.value
+    ? [{ label: 'My Drive', run: () => navigateTo('/drive') }]
+    : [{ label: 'Shared with me', run: () => navigateTo('/shared') }]),
   { label: 'Search', run: () => search.show() },
   ...(isAdmin.value ? [{ label: 'Admin', run: () => navigateTo('/admin') }] : []),
   { label: 'Trash', run: () => navigateTo('/trash') },
@@ -65,6 +70,32 @@ const searchShortcut = computed(() => {
 
           <!-- Context about the account, like the address beside it. -->
           <StorageMeter />
+
+          <!-- The logo goes home now, so the drive needs its own way in from
+               every other page. -->
+          <NTooltip :delay="400">
+            <template #trigger>
+              <NButton
+                quaternary
+                size="small"
+                :aria-label="isAdmin ? 'My Drive' : 'Shared with me'"
+                @click="navigateTo(isAdmin ? '/drive' : '/shared')"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1L7.4 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
+                  />
+                </svg>
+              </NButton>
+            </template>
+            {{ isAdmin ? 'My Drive' : 'Shared with me' }}
+          </NTooltip>
 
           <NTooltip :delay="400">
             <template #trigger>
@@ -176,7 +207,15 @@ const searchShortcut = computed(() => {
       style="top: 56px"
       content-class="p-6 max-[760px]:px-3 max-[760px]:pt-3.5 max-[760px]:pb-8"
     >
-      <slot />
+      <!--
+        One content width for every page, set here rather than per page.
+        The dashboard, the drive and the shared list each had their own — 1100,
+        none and 900 — so the content jumped as you moved between them. 1200
+        also matches the share view, which carries its own layout.
+      -->
+      <div class="mx-auto w-full max-w-[1200px]">
+        <slot />
+      </div>
     </NLayout>
   </NLayout>
 </template>

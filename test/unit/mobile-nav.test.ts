@@ -16,10 +16,20 @@ const layout = read('app/layouts/default.vue')
 const drawer = read('app/components/AppNavDrawer.vue')
 const share = read('app/pages/s/[token]/[[id]].vue')
 
-/** Tooltip text is the header's label for each icon-only action. */
-const headerActions = [...layout.matchAll(/aria-label="([^"]+)"/g)]
-  .map((m) => m[1]!)
-  .filter((label) => !['Menu', 'Go to your drive'].includes(label))
+/**
+ * The header's label for each icon-only action.
+ *
+ * Static labels, plus both halves of a conditional one — the drive button says
+ * "My Drive" to an admin and "Shared with me" to everyone else, and each has to
+ * be reachable on a phone.
+ */
+const headerActions = [
+  ...[...layout.matchAll(/\saria-label="([^"{}?]+)"/g)].map((m) => m[1]!),
+  ...[...layout.matchAll(/:aria-label="[^"]*?'([^']+)' : '([^']+)'/g)].flatMap((m) => [
+    m[1]!,
+    m[2]!,
+  ]),
+].filter((label) => !['Menu', 'Go home'].includes(label))
 
 describe('mobile navigation', () => {
   it('found the header actions', () => {

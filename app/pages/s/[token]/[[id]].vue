@@ -168,11 +168,18 @@ const menuOptions = computed<DropdownOption[]>(() => {
 
   // Background menu: whatever can be done to this folder as a whole.
   if (!t) {
+    // Downloading the folder you are looking at works on a read-only link too:
+    // it is a read, and it is often the whole reason the link was sent.
+    const folder = data.value?.folder.id
+      ? [{ label: 'Download this folder as zip', key: 'zip' }]
+      : []
+
     if (!canUpload.value) {
-      return [{ label: 'Nothing to do here', key: 'noop', disabled: true }]
+      return folder.length ? folder : [{ label: 'Nothing to do here', key: 'noop', disabled: true }]
     }
-    if (needsSignIn.value) return [{ label: 'Sign in to upload…', key: 'upload' }]
+    if (needsSignIn.value) return [...folder, { label: 'Sign in to upload…', key: 'upload' }]
     return [
+      ...folder,
       { label: 'Upload files…', key: 'upload' },
       { label: 'New folder…', key: 'new-folder' },
     ]
@@ -184,7 +191,10 @@ const menuOptions = computed<DropdownOption[]>(() => {
           { label: 'Open', key: 'open' },
           { label: 'Download', key: 'download' },
         ]
-      : [{ label: 'Open', key: 'open' }]
+      : [
+          { label: 'Open', key: 'open' },
+          { label: 'Download as zip', key: 'zip' },
+        ]
 
   // Moving and deleting are offered only for what this visitor added, and only
   // on links that accept uploads — the server enforces both regardless.
@@ -206,6 +216,7 @@ const menuOptions = computed<DropdownOption[]>(() => {
 function onMenuSelect(key: string) {
   menu.show = false
 
+  if (key === 'zip') return downloadZip(target.value?.kind === 'folder' ? target.value.id : null)
   if (key === 'upload') return pickFiles()
   if (key === 'new-folder') {
     showNewFolder.value = true
@@ -219,6 +230,16 @@ function onMenuSelect(key: string) {
   if (key === 'download') return download(t.id)
   if (key === 'move-up') return void moveToParent({ id: t.id }, t.kind)
   if (key === 'remove') return confirmRemove(t)
+}
+
+/*
+ * A plain navigation: the archive is streamed as it is built, so pulling it
+ * through JavaScript would mean holding all of it in memory before saving.
+ */
+function downloadZip(folderId: string | null) {
+  const id = folderId ?? data.value?.folder.id
+  if (!id) return
+  window.location.href = `/api/share/${token.value}/folders/${id}/zip`
 }
 
 function download(id: string) {

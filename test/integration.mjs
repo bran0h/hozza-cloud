@@ -2424,6 +2424,57 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── zip download ────────────────────────────────────────────────────────────
+/*
+ * The archive itself needs objects in R2, which this suite never writes — so
+ * what is checked is the authorisation and the refusals, which are the parts
+ * that can go wrong quietly.
+ */
+{
+  const empty = await api('/api/folders', {
+    method: 'POST',
+    body: JSON.stringify({ parentId: rootId, name: 'ZipEmpty' }),
+  })
+
+  r = await api(`/api/folders/${empty.body?.id}/zip`)
+  check(
+    'an empty folder is refused rather than sending an empty zip',
+    r.status === 400,
+    `HTTP ${r.status}`,
+  )
+
+  const anonZip = await fetch(`${BASE}/api/folders/${photosId}/zip`, { redirect: 'manual' })
+  check(
+    'zipping a folder needs a session',
+    anonZip.status === 401 || anonZip.status === 302,
+    `HTTP ${anonZip.status}`,
+  )
+
+  const strangerZip = await asFriend(`/api/folders/${photosId}/zip`)
+  check(
+    'and read access to that folder',
+    strangerZip.status === 404,
+    `HTTP ${strangerZip.status} — 200 would hand a stranger the whole folder`,
+  )
+
+  // Through a link: inside the share only.
+  const zipLink = await api(`/api/folders/${shareFolder.id}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({ audience: 'public', permission: 'read' }),
+  })
+  const outside = await anon(`/api/share/${zipLink.body?.token}/folders/${photosId}/zip`)
+  check(
+    'a link cannot zip a folder outside its share',
+    outside.status === 404,
+    `HTTP ${outside.status}`,
+  )
+
+  await api('/api/items/delete', {
+    method: 'POST',
+    body: JSON.stringify({ folderIds: [empty.body?.id], fileIds: [] }),
+  })
+}
+
 // ── cleanup ─────────────────────────────────────────────────────────────────
 // Deleting the auth user cascades to their profile, folders and file rows.
 // R2 objects are NOT cascaded — soft delete deliberately leaves them for the

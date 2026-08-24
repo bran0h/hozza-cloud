@@ -63,6 +63,25 @@ describe('list layout', () => {
   })
 })
 
+describe('naive-ui props under v-for', () => {
+  it('never labels a repeated NTabPane with the tab prop', () => {
+    /*
+     * NTabs builds its nav from each pane's vnode props, and `:tab` does not
+     * survive a v-for — the tabs render with empty labels. Verified against
+     * naive-ui 2.45: the #tab slot works, the prop does not. Static panes are
+     * fine, which is why this only checks repeated ones.
+     */
+    const offenders: string[] = []
+    for (const { rel, src } of files) {
+      for (const m of src.matchAll(/<NTabPane\b[^>]*>/g)) {
+        const tag = m[0]!
+        if (/v-for=/.test(tag) && /[:\s]tab=/.test(tag)) offenders.push(`${rel} ${tag.trim()}`)
+      }
+    }
+    expect(offenders, 'a repeated NTabPane must label itself with the #tab slot').toEqual([])
+  })
+})
+
 describe('tailwind against naive-ui', () => {
   it('reads the component templates', () => {
     expect(files.length).toBeGreaterThan(10)

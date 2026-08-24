@@ -14,6 +14,14 @@ export interface UploadItem {
   progress: number
   error: string | null
   fileId: string | null
+  /**
+   * The finished row, as the server wrote it.
+   *
+   * Kept so a page can put the file into the listing it already has. Reloading
+   * the folder after every upload meant a fifty-file drop refetched fifty
+   * times, and the grid jumped under the cursor each time.
+   */
+  row?: Record<string, unknown> | null
 }
 
 const MAX_CONCURRENT = 3
@@ -52,6 +60,7 @@ export function useUploader() {
       progress: 0,
       error: null,
       fileId: null,
+      row: null,
     }))
     items.value = [...items.value, ...added]
     void pump()
@@ -124,7 +133,7 @@ export function useUploader() {
       const completePath = item.shareToken
         ? `/api/share/${item.shareToken}/files/${ticket.fileId}/complete`
         : `/api/files/${ticket.fileId}/complete`
-      await $fetch(completePath, {
+      const row = await $fetch<Record<string, unknown>>(completePath, {
         method: 'POST',
         body: {
           width: thumb.width,
@@ -134,7 +143,7 @@ export function useUploader() {
         },
       })
 
-      patch(item.id, { state: 'done', progress: 100 })
+      patch(item.id, { state: 'done', progress: 100, row })
     } catch (err: any) {
       if (item.state === 'cancelled') return
       patch(item.id, {

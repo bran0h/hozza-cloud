@@ -63,8 +63,13 @@ export default defineEventHandler(async (event) => {
       preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
     })
     .eq('id', fileId)
+    /*
+     * The whole row, not just what changed: the client splices this straight
+     * into the listing it already has, so a finished upload appears without
+     * refetching the folder. Anything missing here would render as a blank cell.
+     */
     .select(
-      'id, name, mime_type, size_bytes, status, preview_status, width, height, duration_seconds',
+      'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, folder_id, owner_id, created_at, updated_at',
     )
     .single()
 

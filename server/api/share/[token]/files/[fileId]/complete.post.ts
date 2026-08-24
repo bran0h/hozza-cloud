@@ -37,7 +37,11 @@ export default defineEventHandler(async (event) => {
       preview_updated_at: body.hasPreview ? new Date().toISOString() : null,
     })
     .eq('id', fileId)
-    .select('id, name, status')
+    // The full row, so the share view can splice a finished upload into the
+    // listing it already has instead of refetching the folder.
+    .select(
+      'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, folder_id, owner_id, created_at, updated_at',
+    )
     .single()
 
   if (error) throw mapDbError(error)

@@ -84,6 +84,7 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
 <template>
   <div
     data-browser-item
+    :title="folder.name"
     class="browser-card"
     :class="{ 'is-selected': selected, 'is-drop-target': over }"
     role="button"
@@ -161,6 +162,12 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
       />
     </div>
     <div class="flex min-w-0 flex-col gap-0.5 px-2.5 pt-2 pb-2.5">
+      <!--
+        The clamp truncates at two lines; the full name lives in the card's
+        `title`. NEllipsis has a tooltip of its own, but it appears only when it
+        decides the text overflows — and only over the text itself, not the card
+        someone is actually pointing at.
+      -->
       <NEllipsis :line-clamp="2" class="text-[13px]/[1.3]">
         {{ folder.name }}
       </NEllipsis>

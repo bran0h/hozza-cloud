@@ -137,6 +137,22 @@
     gap: 14px;
   }
 
+  /*
+   * A chosen column count, from the drive's own preference.
+   *
+   * `--card-min: 0` is what makes it exact: without it the minmax floor still
+   * wins on a narrow window and the row silently wraps to fewer columns than
+   * asked for. Applied above the mobile breakpoint only — a fixed six columns
+   * on a phone is six unreadable cards.
+   */
+  @media (min-width: 701px) {
+    .browser-grid.has-columns {
+      --card-min: 0;
+
+      grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    }
+  }
+
   @media (max-width: 700px) {
     .browser-grid {
       --card-min: 132px;

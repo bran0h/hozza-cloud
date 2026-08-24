@@ -39,23 +39,29 @@ const DIVIDER_KEYS = /^d[\w-]*$/
  * wildcard key. Comparing the individual values would mean listing every palette
  * entry here and updating this file whenever the palette changes.
  */
-const normalise = (k: string) =>
-  k.startsWith('sort:') ? 'sort:*' : k.startsWith('color:') ? 'color:*' : k
+const WILDCARD_PREFIXES = ['sort:', 'color:', 'columns:']
+
+const normalise = (k: string) => {
+  const prefix = WILDCARD_PREFIXES.find((p) => k.startsWith(p))
+  return prefix ? `${prefix}*` : k
+}
 
 const offered = new Set([
   ...[...optionsBlock.matchAll(/key:\s*'([a-z:-]+)'/g)].map((m) => normalise(m[1]!)),
   ...(/key:\s*`sort:\$\{/.test(optionsBlock) ? ['sort:*'] : []),
   ...(/key:\s*`color:\$\{/.test(optionsBlock) ? ['color:*'] : []),
+  ...(/key:\s*`columns:\$\{/.test(optionsBlock) ? ['columns:*'] : []),
 ])
 const handled = new Set([
   ...[...handlerBlock.matchAll(/case\s*'([a-z:-]+)':/g)].map((m) => normalise(m[1]!)),
   ...(/key\.startsWith\('sort:'\)/.test(handlerBlock) ? ['sort:*'] : []),
   ...(/key\.startsWith\('color:'\)/.test(handlerBlock) ? ['color:*'] : []),
+  ...(/key\.startsWith\('columns:'\)/.test(handlerBlock) ? ['columns:*'] : []),
 ])
 
 // Keys that intentionally do nothing: separators, disabled placeholders, and
 // the submenu parents (`sort`, `colour`), which open children rather than act.
-const INERT = new Set(['noop', 'sort', 'color'])
+const INERT = new Set(['noop', 'sort', 'color', 'columns'])
 
 describe('trash menu', () => {
   const trash = readFileSync(resolve(__dirname, '../../app/pages/trash.vue'), 'utf8')

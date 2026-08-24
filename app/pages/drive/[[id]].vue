@@ -14,7 +14,12 @@ import {
   useDialog,
   useMessage,
 } from 'naive-ui'
-import { SORT_LABELS, type SortKey, sortItems } from '~/composables/useDrivePrefs'
+import {
+  GRID_COLUMN_CHOICES,
+  SORT_LABELS,
+  type SortKey,
+  sortItems,
+} from '~/composables/useDrivePrefs'
 import type { SelectableItem } from '~/composables/useSelection'
 import {
   directoriesIn,
@@ -54,7 +59,19 @@ const message = useMessage()
 const dialog = useDialog()
 const { load: loadIcons } = useIcons()
 const { refresh: refreshProfile } = useProfile()
-const { sortKey, sortDir, view, toggleDir, setSort } = useDrivePrefs()
+const { sortKey, sortDir, view, columns, toggleDir, setSort } = useDrivePrefs()
+
+/*
+ * A fixed column count when one is chosen, automatic otherwise.
+ *
+ * Passed as a CSS variable rather than a Tailwind class per count: `grid-cols-7`
+ * would have to exist for every option, and the value is a number the stylesheet
+ * can use directly.
+ */
+const gridClass = computed(() => (columns.value === 'auto' ? '' : 'has-columns'))
+const gridStyle = computed(() =>
+  columns.value === 'auto' ? undefined : { '--columns': String(columns.value) },
+)
 const { enqueue, enqueueTargeted, items: uploads } = useUploader()
 
 // No id in the URL means the caller's own root; the server resolves it so the
@@ -134,7 +151,6 @@ const isEmpty = computed(
   () =>
     !data.value?.folders.length &&
     !data.value?.files.length &&
-    !data.value?.sharedWithMe?.length &&
     // A folder with files arriving is not empty. Without this the empty state
     // covered the placeholders for the very files being dropped into it.
     !pendingUploads.value.length,
@@ -767,6 +783,21 @@ const menuOptions = computed<DropdownOption[]>(() => {
           },
         ],
       },
+      // Only meaningful in grid view, and only where there is width to divide.
+      ...(view.value === 'grid'
+        ? [
+            {
+              label: `Grid columns: ${columns.value === 'auto' ? 'automatic' : columns.value}`,
+              key: 'columns',
+              children: GRID_COLUMN_CHOICES.map((choice) => ({
+                label:
+                  (choice === 'auto' ? 'Automatic' : `${choice} column${choice === 1 ? '' : 's'}`) +
+                  (columns.value === choice ? ' ✓' : ''),
+                key: `columns:${choice}`,
+              })),
+            },
+          ]
+        : []),
       // The grid/list toggle sits beside the button that opened this.
       ...(fromToolbar
         ? []
@@ -785,10 +816,18 @@ const menuOptions = computed<DropdownOption[]>(() => {
     if (selectedFile.value) options.push({ label: 'Download', key: 'download' })
     options.push({ label: 'Details…', key: 'details' })
   } else {
+    /*
+     * One archive rather than one download per file. The per-file route is kept
+     * as a second entry: a browser that has been told to allow multiple
+     * downloads handles two or three files fine, and it needs no server round
+     * trip through a zip.
+     */
+    options.push({ label: `Download ${n} items as zip`, key: 'zip-selection' })
+
     const files = selection.fileIds.value.length
     if (files)
       options.push({
-        label: `Download ${files} file${files === 1 ? '' : 's'}`,
+        label: `Download ${files} file${files === 1 ? '' : 's'} separately`,
         key: 'download',
       })
   }
@@ -900,6 +939,9 @@ function onMenuSelect(key: string) {
     case 'zip':
       downloadZip()
       break
+    case 'zip-selection':
+      downloadSelectionZip()
+      break
     case 'move':
       openMove()
       break
@@ -910,6 +952,11 @@ function onMenuSelect(key: string) {
       // `sort:<key>` and `color:<key>` from the submenus.
       if (key.startsWith('sort:')) setSort(key.slice(5) as SortKey)
       else if (key.startsWith('color:')) void recolour(key.slice(6))
+      else if (key.startsWith('columns:')) {
+        const choice = key.slice(8)
+        // The setter clamps, so a hand-typed value cannot produce a broken grid.
+        columns.value = choice === 'auto' ? 'auto' : Number(choice)
+      }
   }
 }
 
@@ -925,6 +972,23 @@ function downloadZip() {
   const id = selection.only.value ?? data.value?.folder.id
   if (!id) return
   window.location.href = `/api/folders/${id}/zip`
+}
+
+/**
+ * The whole selection — files, folders, or a mix — as one archive.
+ *
+ * A navigation rather than a fetch, for the same reason as the folder route: the
+ * archive is streamed as it is built, and pulling it through JavaScript would
+ * mean holding all of it in memory before saving anything.
+ */
+function downloadSelectionZip() {
+  const { folderIds, fileIds } = moveTargets()
+  if (!folderIds.length && !fileIds.length) return
+
+  const query = new URLSearchParams()
+  if (fileIds.length) query.set('files', fileIds.join(','))
+  if (folderIds.length) query.set('folders', folderIds.join(','))
+  window.location.href = `/api/download/zip?${query}`
 }
 
 function downloadSelection() {
@@ -1177,32 +1241,13 @@ function confirmDelete() {
       </div>
 
       <template v-else>
-        <!-- Folders other people shared with this account, shown at their
-             own root so a non-admin lands somewhere useful. -->
-        <section v-if="data?.isRoot && data?.sharedWithMe?.length" class="mb-7 max-[760px]:mb-5">
-          <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
-            Shared with me
-          </NText>
-          <div class="browser-grid">
-            <BrowserFolderCard
-              v-for="f in data.sharedWithMe"
-              :key="f.id"
-              :folder="f"
-              :selected="selection.has(f.id)"
-              @select="selection.handleClick(f.id, $event)"
-              @open="openFolder(f.id)"
-              @contextmenu="openContextMenu($event, f.id)"
-            />
-          </div>
-        </section>
-
         <!-- Grid -->
         <template v-if="view === 'grid'">
           <section v-if="sortedFolders.length" class="mb-7 max-[760px]:mb-5">
             <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
               Folders
             </NText>
-            <div class="browser-grid">
+            <div class="browser-grid" :class="gridClass" :style="gridStyle">
               <BrowserFolderCard
                 v-for="f in sortedFolders"
                 :key="f.id"
@@ -1222,7 +1267,7 @@ function confirmDelete() {
             <NText depth="3" class="mb-2.5 block text-xs tracking-[0.04em] uppercase select-none">
               Files
             </NText>
-            <div class="browser-grid">
+            <div class="browser-grid" :class="gridClass" :style="gridStyle">
               <!-- Placeholders first: what is arriving is what you are watching. -->
               <BrowserPendingCard v-for="u in pendingUploads" :key="u.id" :item="u" />
               <BrowserFileCard

@@ -80,3 +80,21 @@ describe('browser cards', () => {
     expect(w.text()).toContain('Empty')
   })
 })
+
+/**
+ * A clamped name tells you there is more without telling you what it is.
+ *
+ * NEllipsis carries a tooltip of its own, but it appears only when it decides
+ * the text overflows, and only over the text — not over the card someone is
+ * actually pointing at.
+ */
+describe('the full name on hover', () => {
+  it('is on the folder card itself', () => {
+    const long = { ...folder, name: 'A folder with a very long name indeed.txt' }
+    expect(mount(FolderCard, { props: { folder: long } }).attributes('title')).toBe(long.name)
+  })
+
+  it('and on the file card', () => {
+    expect(mount(FileCard, { props: { file } }).attributes('title')).toBe(file.name)
+  })
+})

@@ -78,6 +78,20 @@ export default defineEventHandler(async (event) => {
 
   if (!folder) throw createError({ statusCode: 404, message: 'Folder not found' })
 
+  /*
+   * An admin resolves to 'owner' on every folder, which is what lets the admin
+   * panel offer to browse an account's drive. Two things follow from that:
+   *
+   *  - it is worth recording. Reading somebody's private files is exactly the
+   *    kind of act an audit trail exists for, and it is fire-and-forget.
+   *  - the page has to say whose drive it is, or an admin can rename and delete
+   *    inside someone else's files believing they are in their own.
+   */
+  const browsingSomeoneElse = permission === 'owner' && folder.owner_id !== user.id
+  if (browsingSomeoneElse) {
+    await audit(event, 'admin.browse', 'folder', folder.id, { name: folder.name })
+  }
+
   // Shared-with-me depends on nothing in this batch, so it rides along in the
   // same round trip rather than adding one of its own afterwards.
   const sharedPromise =
@@ -131,6 +145,9 @@ export default defineEventHandler(async (event) => {
       [
         ...(folders ?? []).map((f: any) => f.owner_id),
         ...(files ?? []).map((f: any) => f.owner_id),
+        // The folder's own owner too, or an empty drive gives a banner with
+        // nobody's name on it.
+        ...(browsingSomeoneElse ? [folder.owner_id] : []),
       ].filter(Boolean),
     ),
   ]
@@ -205,6 +222,14 @@ export default defineEventHandler(async (event) => {
       // Owner-only, like the per-child counts: a recipient must not learn that
       // other people have access.
       shareCount: permission === 'owner' ? ownShares : null,
+      /** Set only when this is not your own drive, to say whose it is. */
+      belongsTo: browsingSomeoneElse
+        ? {
+            id: folder.owner_id,
+            email: ownerById.get(folder.owner_id)?.email ?? null,
+            name: ownerById.get(folder.owner_id)?.full_name ?? null,
+          }
+        : null,
     },
     breadcrumbs,
     folders: (folders ?? []).map((f: any) =>

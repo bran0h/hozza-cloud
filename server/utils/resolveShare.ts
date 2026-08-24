@@ -108,7 +108,9 @@ export async function assertFolderInShare(
 export async function assertFileInShare(event: H3Event, share: ResolvedShare, fileId: string) {
   const { data: file } = await adminDb(event)
     .from('files')
-    .select('id, folder_id, name, mime_type, status, preview_status, owner_id, size_bytes')
+    .select(
+      'id, folder_id, name, mime_type, extension, status, preview_status, owner_id, size_bytes',
+    )
     .eq('id', fileId)
     .is('deleted_at', null)
     .maybeSingle()

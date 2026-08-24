@@ -1,7 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import FileViewer from '~/components/viewer/FileViewer.vue'
-import { INLINE_SAFE_MIME, viewerKindFor } from '~~/shared/constants'
+import {
+  INLINE_SAFE_MIME,
+  effectiveMimeType,
+  isInlineSafe,
+  resolveMimeType,
+  viewerKindFor,
+} from '~~/shared/constants'
 
 /**
  * The viewer chooses an element per file type. Choosing wrong means either a
@@ -40,10 +46,21 @@ describe('viewerKindFor', () => {
     expect(viewerKindFor('video/quicktime')).toBe('video')
   })
 
-  it('refuses to inline an SVG', () => {
-    // An SVG is a document the browser will execute. The icon sanitizer exists
-    // for files we control; a user upload is not one of those.
-    expect(viewerKindFor('image/svg+xml')).toBe('none')
+  it('previews an SVG without ever letting it be navigated to', () => {
+    /*
+     * The distinction is the whole point. In an <img> an SVG is a passive
+     * image and no browser runs script in it — safe to preview. Navigated to
+     * directly it is a document, and script in it would run with our origin's
+     * cookies — so it must stay out of INLINE_SAFE_MIME and keep its
+     * attachment disposition.
+     */
+    expect(viewerKindFor('image/svg+xml')).toBe('image')
+    expect(INLINE_SAFE_MIME.has('image/svg+xml')).toBe(false)
+  })
+
+  it('previews an .ico, which cannot script at all', () => {
+    expect(viewerKindFor('image/x-icon')).toBe('image')
+    expect(viewerKindFor('image/vnd.microsoft.icon')).toBe('image')
   })
 
   it('does not pretend to render formats browsers cannot', () => {
@@ -69,6 +86,8 @@ describe('the viewer and the download headers agree', () => {
       'image/gif',
       'image/webp',
       'image/avif',
+      'image/x-icon',
+      'image/vnd.microsoft.icon',
       'video/mp4',
       'video/webm',
       'video/quicktime',
@@ -86,6 +105,13 @@ describe('the viewer and the download headers agree', () => {
       .filter((m) => !INLINE_SAFE_MIME.has(m))
 
     expect(mismatched, 'viewable but sent as a download').toEqual([])
+
+    /*
+     * SVG is the one deliberate exception, and it is not in `playable` above
+     * for that reason: previewable in an <img>, never inline for navigation.
+     * If it ever appears in INLINE_SAFE_MIME, that is a stored-XSS hole.
+     */
+    expect(INLINE_SAFE_MIME.has('image/svg+xml')).toBe(false)
   })
 })
 
@@ -166,5 +192,44 @@ describe('FileViewer', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
     await wrapper.vm.$nextTick()
     expect(wrapper.emitted('update:index')).toBeUndefined()
+  })
+})
+
+/**
+ * Some file pickers hand over a `.mov` (and other media) with no content type
+ * at all, which stored a perfectly playable video as `application/octet-stream`:
+ * no thumbnail, and the viewer offering a download instead of playing it.
+ */
+describe('uninformative content types', () => {
+  it('fills in a missing type from the extension at upload', () => {
+    expect(resolveMimeType('clip.mov', '')).toBe('video/quicktime')
+    expect(resolveMimeType('clip.mov', 'application/octet-stream')).toBe('video/quicktime')
+    expect(resolveMimeType('song.mp3', 'binary/octet-stream')).toBe('audio/mpeg')
+  })
+
+  it('never overrides a content type the browser did give', () => {
+    // Only a blank is filled in — a real answer is left alone.
+    expect(resolveMimeType('clip.mov', 'video/mp4')).toBe('video/mp4')
+    expect(resolveMimeType('photo.png', 'image/webp')).toBe('image/webp')
+  })
+
+  it('still forces the scriptable extensions, whatever is claimed', () => {
+    // The security rule outranks the convenience one.
+    expect(resolveMimeType('evil.svg', 'image/png')).toBe('image/svg+xml')
+    expect(resolveMimeType('evil.html', 'application/octet-stream')).toBe('text/html')
+  })
+
+  it('plays files already stored as an unknown blob', () => {
+    // Rows written before the fix, which nobody should have to re-upload.
+    expect(viewerKindFor('application/octet-stream', 'mov')).toBe('video')
+    expect(viewerKindFor('application/octet-stream', 'mp3')).toBe('audio')
+    expect(viewerKindFor('application/octet-stream', 'pdf')).toBe('pdf')
+    // And an extension that means nothing stays unviewable.
+    expect(viewerKindFor('application/octet-stream', 'bin')).toBe('none')
+    expect(viewerKindFor('application/octet-stream', null)).toBe('none')
+  })
+
+  it('serves those inline, or the viewer gets a download instead of a stream', () => {
+    expect(isInlineSafe(effectiveMimeType('application/octet-stream', 'mov'))).toBe(true)
   })
 })

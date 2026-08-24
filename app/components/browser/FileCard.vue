@@ -74,13 +74,7 @@ const longPress = useLongPress((e) => emit('contextmenu', e))
         class="block size-full object-cover"
         @error="failed = true"
       />
-      <img
-        v-else
-        :src="iconUrl"
-        :alt="''"
-        class="w-[44%] max-w-[68px] opacity-85"
-        aria-hidden="true"
-      />
+      <BrowserFileTypeIcon v-else :src="iconUrl" class="w-[44%] max-w-[68px] opacity-85" />
       <span
         v-if="duration"
         class="absolute right-1.5 bottom-1.5 rounded bg-black/70 px-[5px] py-[3px] text-[11px]/none text-white tabular-nums"

@@ -2,7 +2,6 @@
 import {
   NConfigProvider,
   NDialogProvider,
-  NLoadingBarProvider,
   NMessageProvider,
   NNotificationProvider,
   darkTheme,
@@ -31,17 +30,19 @@ useHead({
     payload balloons.
   -->
   <NConfigProvider :theme="theme" :theme-overrides="themeOverrides" inline-theme-disabled>
-    <NLoadingBarProvider>
-      <NDialogProvider>
-        <NNotificationProvider>
-          <NMessageProvider>
-            <NavigationProgress />
-            <NuxtLayout>
-              <NuxtPage />
-            </NuxtLayout>
-          </NMessageProvider>
-        </NNotificationProvider>
-      </NDialogProvider>
-    </NLoadingBarProvider>
+    <!--
+      No loading bar. The skeleton in the content area already reports the wait,
+      and a second indicator across the top of the window made every navigation
+      look like a full page load.
+    -->
+    <NDialogProvider>
+      <NNotificationProvider>
+        <NMessageProvider>
+          <NuxtLayout>
+            <NuxtPage />
+          </NuxtLayout>
+        </NMessageProvider>
+      </NNotificationProvider>
+    </NDialogProvider>
   </NConfigProvider>
 </template>

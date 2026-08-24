@@ -521,6 +521,16 @@ check(
   })
   check('quota can be changed', r.status === 200, `HTTP ${r.status} ${r.body?.message ?? ''}`)
 
+  // Browsing another account's drive: the panel needs the root id, and the
+  // visit has to be recorded. Re-fetch — `r` currently holds the PATCH reply.
+  const listing = await api('/api/admin/users')
+  const withDrive = (listing.body?.users ?? []).find((u) => u.root_folder_id)
+  check(
+    'the user list carries a root folder id to browse into',
+    Boolean(withDrive?.root_folder_id),
+    withDrive ? 'present' : 'no account has a drive',
+  )
+
   r = await api('/api/admin/audit?action=user')
   check(
     'the quota change is in the audit log',
@@ -1843,6 +1853,59 @@ check(
 
 f = await asFriend(`/api/folders/${photosId}/details`)
 check('recipient cannot view details of an unshared folder', f.status === 404, `HTTP ${f.status}`)
+
+// ── an admin browsing someone else's drive ──────────────────────────────────
+/*
+ * `folder_permission()` resolves an admin to 'owner' on every folder, so this
+ * is not a new privilege — but it has to be visible and recorded, or an admin
+ * renames a stranger's files believing they are in their own drive.
+ */
+{
+  r = await api(`/api/folders/${photosId}`)
+  check(
+    'your own folder reports no other owner',
+    r.body?.folder?.belongsTo === null,
+    JSON.stringify(r.body?.folder?.belongsTo),
+  )
+
+  // A folder genuinely owned by someone else: make one under the friend's
+  // account by promoting them, then look at it as the original admin.
+  await sql.query(`update public.profiles set role = 'admin' where email = $1`, [FRIEND])
+  const friendRootAfter = await asFriend('/api/folders/root')
+  const friendFolderId = friendRootAfter.body?.folder?.id
+
+  if (friendFolderId) {
+    r = await api(`/api/folders/${friendFolderId}`)
+    check(
+      "an admin can open another account's drive",
+      r.status === 200 && r.body?.permission === 'owner',
+      `HTTP ${r.status} ${r.body?.permission}`,
+    )
+    check(
+      'and is told whose drive it is',
+      r.body?.folder?.belongsTo?.email === FRIEND,
+      r.body?.folder?.belongsTo?.email ?? 'not reported',
+    )
+
+    const trail = await api('/api/admin/audit?action=admin')
+    check(
+      'the visit is recorded in the audit log',
+      trail.body?.events?.some(
+        (e) => e.action === 'admin.browse' && e.subject_id === friendFolderId,
+      ),
+      `${trail.body?.events?.length ?? 0} admin events`,
+    )
+
+    // And a non-admin still cannot reach it.
+    await sql.query(`update public.profiles set role = 'user' where email = $1`, [FRIEND])
+    const asStranger = await asFriend(`/api/folders/${photosId}`)
+    check(
+      'a demoted account loses that reach immediately',
+      asStranger.status === 404,
+      `HTTP ${asStranger.status}`,
+    )
+  }
+}
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 

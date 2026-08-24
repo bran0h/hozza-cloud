@@ -1705,6 +1705,22 @@ Other rules, all with a reason:
 - Dragging an item inside a multi-selection moves the whole selection; dragging
   one outside it clears the selection first, so the highlight cannot disagree
   with what is about to move.
+- **Breadcrumbs are drop targets.** Moving something _up_ otherwise meant
+  navigating away first, which loses the selection on the way. The crumb for the
+  folder already open is not offered — the server would only answer "already
+  there".
+
+**In the share view** (`POST /api/share/:token/move`), the same `moveItems()`
+rules with two differences:
+
+- **both ends are checked against the shared subtree.** Without that, a link is
+  a way to move files anywhere in the owner's drive.
+- **you may only move what you added.** The folder's owner rearranges their own
+  drive from the drive; a link is not an invitation to reorganise it. The shared
+  folder itself is the boundary and can never be relocated.
+
+A drag that would be refused never starts: `dragstart` calls `preventDefault()`
+for an item that is not yours, rather than implying a move and failing on drop.
 
 ## 16. Open decisions
 

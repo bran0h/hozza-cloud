@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NLayoutHeader } from 'naive-ui'
 
-withDefaults(defineProps<{ home?: string | null }>(), { home: '/drive' })
+withDefaults(defineProps<{ home?: string | null }>(), { home: '/' })
 
 const mode = useThemeMode()
 
@@ -27,7 +27,7 @@ const headerBg = computed(() => (mode.value === 'dark' ? '#131418' : '#f5f5f5'))
     :style="{ backgroundColor: headerBg }"
   >
     <div class="flex w-full min-w-0 items-center justify-between gap-3">
-      <NuxtLink v-if="home" :to="home" aria-label="Go to your drive">
+      <NuxtLink v-if="home" :to="home" aria-label="Go home">
         <BrandLogo />
       </NuxtLink>
       <BrandLogo v-else />

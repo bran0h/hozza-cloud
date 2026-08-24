@@ -13,7 +13,9 @@ const route = useRoute()
 /** Where to land after signing in; the guard puts it on the query string. */
 const next = computed(() => {
   const n = route.query.next
-  return typeof n === 'string' && n.startsWith('/') ? n : '/drive'
+  // Home, not the drive: a non-admin has no drive of their own, and the
+  // dashboard is the one page that makes sense for either kind of account.
+  return typeof n === 'string' && n.startsWith('/') ? n : '/'
 })
 
 // the logo PNGs carry a flat background; paint the page to match so it blends

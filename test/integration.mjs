@@ -2424,6 +2424,62 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── dashboard ───────────────────────────────────────────────────────────────
+{
+  r = await api('/api/dashboard')
+  check('the dashboard loads in one request', r.status === 200, `HTTP ${r.status}`)
+  check(
+    'and reports storage, recents and the trash count together',
+    typeof r.body?.storage?.usedBytes === 'number' &&
+      Array.isArray(r.body?.recent) &&
+      typeof r.body?.trashCount === 'number',
+    Object.keys(r.body ?? {}).join(', '),
+  )
+  check(
+    'an admin gets their own drive root',
+    typeof r.body?.driveRootId === 'string',
+    String(r.body?.driveRootId),
+  )
+  check(
+    'recent files are only your own uploads',
+    (r.body?.recent ?? []).every((f) => f.owner_id === created.user.id),
+    `${r.body?.recent?.length ?? 0} files, all owned by the caller`,
+  )
+  check(
+    'recent files carry the folder they are in',
+    (r.body?.recent ?? []).every((f) => 'in' in f),
+    `${r.body?.recent?.length ?? 0} files`,
+  )
+  check(
+    'and only files that can be opened',
+    (r.body?.recent ?? []).every((f) => f.status === 'ready'),
+    'all ready',
+  )
+
+  /*
+   * A non-admin has no drive of their own (§5.5), so the page has to work
+   * without one rather than promising a drive that is not there.
+   */
+  const asNonAdmin = await asFriend('/api/dashboard')
+  check(
+    'a non-admin gets a dashboard with no drive',
+    asNonAdmin.status === 200 && asNonAdmin.body?.driveRootId === null,
+    `HTTP ${asNonAdmin.status} driveRootId=${JSON.stringify(asNonAdmin.body?.driveRootId)}`,
+  )
+  check(
+    'and sees what was shared with them there',
+    Array.isArray(asNonAdmin.body?.sharedWithMe),
+    `${asNonAdmin.body?.sharedWithMe?.length ?? 0} shared`,
+  )
+
+  const anonDash = await fetch(`${BASE}/api/dashboard`, { redirect: 'manual' })
+  check(
+    'the dashboard needs a session',
+    anonDash.status === 401 || anonDash.status === 302,
+    `HTTP ${anonDash.status}`,
+  )
+}
+
 // ── zip download ────────────────────────────────────────────────────────────
 /*
  * The archive itself needs objects in R2, which this suite never writes — so

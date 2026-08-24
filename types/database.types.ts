@@ -241,13 +241,6 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "files_share_id_fkey"
-            columns: ["share_id"]
-            isOneToOne: false
-            referencedRelation: "folder_shares"
-            referencedColumns: ["id"]
-          },
         ]
       }
       folder_shares: {
@@ -257,7 +250,8 @@ export type Database = {
           created_by: string
           email: string | null
           expires_at: string | null
-          folder_id: string
+          file_id: string | null
+          folder_id: string | null
           id: string
           last_accessed_at: string | null
           password_hash: string | null
@@ -271,7 +265,8 @@ export type Database = {
           created_by: string
           email?: string | null
           expires_at?: string | null
-          folder_id: string
+          file_id?: string | null
+          folder_id?: string | null
           id?: string
           last_accessed_at?: string | null
           password_hash?: string | null
@@ -285,7 +280,8 @@ export type Database = {
           created_by?: string
           email?: string | null
           expires_at?: string | null
-          folder_id?: string
+          file_id?: string | null
+          folder_id?: string | null
           id?: string
           last_accessed_at?: string | null
           password_hash?: string | null
@@ -299,6 +295,13 @@ export type Database = {
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "folder_shares_file_id_fkey"
+            columns: ["file_id"]
+            isOneToOne: false
+            referencedRelation: "files"
             referencedColumns: ["id"]
           },
           {
@@ -365,13 +368,6 @@ export type Database = {
             referencedRelation: "folders"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "folders_share_id_fkey"
-            columns: ["share_id"]
-            isOneToOne: false
-            referencedRelation: "folder_shares"
-            referencedColumns: ["id"]
-          },
         ]
       }
       profiles: {
@@ -415,6 +411,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_manage_share: {
+        Args: { p_file_id: string; p_folder_id: string }
+        Returns: boolean
+      }
       can_read_folder: { Args: { p_folder_id: string }; Returns: boolean }
       can_write_folder: { Args: { p_folder_id: string }; Returns: boolean }
       folder_child_sizes: {

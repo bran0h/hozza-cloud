@@ -2424,6 +2424,120 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
 
 await admin.auth.admin.deleteUser(friendUser.user.id)
 
+// ── sharing a single file ───────────────────────────────────────────────────
+/*
+ * "Send me that one PDF" used to mean making a folder for it. The interesting
+ * part is the boundary: a file link must authorise exactly that file, and must
+ * not become a way into the folder it happens to sit in.
+ */
+{
+  const target = await api(`/api/folders/${photosId}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'one-pager.png', sizeBytes: png.length, mimeType: 'image/png' }),
+  })
+  const soloId = target.body?.fileId
+  await markReady(soloId, png.length)
+
+  r = await api(`/api/files/${soloId}/shares`, { method: 'POST', body: JSON.stringify({}) })
+  check(
+    'a file can be shared by link',
+    r.status === 200 && !!r.body?.token,
+    `HTTP ${r.status} ${r.body?.message ?? ''}`,
+  )
+  const fileToken = r.body?.token
+  check('the link is read-only', r.body?.permission === 'read', r.body?.permission)
+
+  const row = await sql.query(
+    'select folder_id, file_id from public.folder_shares where token = $1',
+    [fileToken],
+  )
+  check(
+    'and stores no folder alongside it',
+    row.rows[0]?.folder_id === null && row.rows[0]?.file_id === soloId,
+    JSON.stringify(row.rows[0]),
+  )
+
+  a = await anon(`/api/share/${fileToken}`)
+  check(
+    'opening it returns the file, not a listing',
+    a.status === 200 && a.body?.kind === 'file' && a.body?.file?.id === soloId,
+    `HTTP ${a.status} kind=${a.body?.kind}`,
+  )
+  check(
+    'and says nothing about where the file lives',
+    !a.body?.folder && !a.body?.breadcrumbs && !a.body?.folders,
+    Object.keys(a.body ?? {}).join(', '),
+  )
+
+  a = await anon(`/api/share/${fileToken}/files/${soloId}/url`)
+  check('the file itself can be fetched', a.status === 302 || a.status === 200, `HTTP ${a.status}`)
+
+  /*
+   * The boundary. A file link names no folder, so folder_permission() can never
+   * match it — these check that structural isolation from the outside.
+   */
+  const sibling = await api(`/api/folders/${photosId}`)
+  const otherFile = (sibling.body?.files ?? []).find((f) => f.id !== soloId)
+  if (otherFile) {
+    a = await anon(`/api/share/${fileToken}/files/${otherFile.id}/url`)
+    check(
+      'but a sibling in the same folder cannot',
+      a.status === 404,
+      `HTTP ${a.status} — 200 would make a file link a folder link`,
+    )
+  }
+
+  a = await anon(`/api/share/${fileToken}/folders/${photosId}`)
+  check(
+    'and the folder it sits in cannot be listed',
+    a.status === 404,
+    `HTTP ${a.status} — 200 would expose everything beside it`,
+  )
+
+  a = await anon(`/api/share/${fileToken}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({
+      folderId: photosId,
+      name: 'x.png',
+      sizeBytes: 9,
+      mimeType: 'image/png',
+    }),
+  })
+  check('nor uploaded into', a.status === 404 || a.status === 403, `HTTP ${a.status}`)
+
+  // The owner manages it, and only the owner.
+  r = await api(`/api/files/${soloId}/shares`)
+  check('the owner can list the links on their file', r.body?.length === 1, `${r.body?.length}`)
+
+  const strangerList = await asFriend(`/api/files/${soloId}/shares`)
+  check('a stranger cannot', strangerList.status === 404, `HTTP ${strangerList.status}`)
+
+  const strangerCreate = await asFriend(`/api/files/${soloId}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+  check('nor create one', strangerCreate.status === 404, `HTTP ${strangerCreate.status}`)
+
+  // Revoking, and dying with the file.
+  const shareId = r.body?.[0]?.id
+  r = await api(`/api/shares/${shareId}`, { method: 'DELETE' })
+  check('the owner can revoke it', r.status === 200, `HTTP ${r.status}`)
+
+  a = await anon(`/api/share/${fileToken}`)
+  check('and the link stops working', a.status === 404, `HTTP ${a.status}`)
+
+  // A fresh link, then trash the file: the link must die with it.
+  r = await api(`/api/files/${soloId}/shares`, { method: 'POST', body: JSON.stringify({}) })
+  const secondToken = r.body?.token
+  await api(`/api/files/${soloId}`, { method: 'DELETE' })
+  a = await anon(`/api/share/${secondToken}`)
+  check(
+    'a link to a trashed file is dead',
+    a.status === 404,
+    `HTTP ${a.status} — the owner deleting it is clearer than any expiry`,
+  )
+}
+
 // ── dashboard ───────────────────────────────────────────────────────────────
 {
   r = await api('/api/dashboard')

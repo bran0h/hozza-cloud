@@ -15,15 +15,14 @@ export default defineEventHandler(async (event) => {
   const db = adminDb(event)
   const { data: share } = await db
     .from('folder_shares')
-    .select('id, folder_id, audience')
+    .select('id, folder_id, file_id, audience')
     .eq('id', shareId)
     .is('revoked_at', null)
     .maybeSingle()
   if (!share) throw createError({ statusCode: 404, message: 'Share not found' })
 
-  if ((await folderPermission(event, share.folder_id)) !== 'owner') {
-    throw createError({ statusCode: 404, message: 'Share not found' })
-  }
+  // A file share has no folder of its own; the file's folder decides.
+  await assertCanManageShare(event, share)
 
   const patch: Database['public']['Tables']['folder_shares']['Update'] = {}
   if (body.permission !== undefined) patch.permission = body.permission

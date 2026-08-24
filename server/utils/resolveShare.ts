@@ -2,13 +2,29 @@ import type { H3Event } from 'h3'
 
 export interface ResolvedShare {
   id: string
-  folderId: string
+  /**
+   * What the link points at.
+   *
+   * A share targets exactly one thing (a database constraint enforces it), so
+   * every route has to say which shape it works with — a folder listing has no
+   * meaning for a file share, and vice versa.
+   */
+  kind: 'folder' | 'file'
+  /**
+   * Null for a file share.
+   *
+   * Declared nullable so a route cannot use it without deciding what it means;
+   * `requireFolderShare()` narrows it back to a string.
+   */
+  folderId: string | null
   /**
    * Files uploaded through a public link are attributed to whoever created the
    * link. `files.owner_id` is NOT NULL and an anonymous visitor has no profile,
    * so the alternative is a nullable owner and a quota nobody pays.
    */
   createdBy: string
+  /** Null for a folder share. */
+  fileId: string | null
   permission: 'read' | 'upload'
   expiresAt: string | null
   hasPassword: boolean
@@ -30,7 +46,7 @@ export async function resolveShare(event: H3Event, token: string): Promise<Resol
 
   const { data: share } = await adminDb(event)
     .from('folder_shares')
-    .select('id, folder_id, created_by, permission, expires_at, revoked_at, password_hash')
+    .select('id, folder_id, file_id, created_by, permission, expires_at, revoked_at, password_hash')
     .eq('token', token)
     .eq('audience', 'public')
     .maybeSingle()
@@ -49,19 +65,35 @@ export async function resolveShare(event: H3Event, token: string): Promise<Resol
     })
   }
 
-  // A share whose folder is in the trash is dead: the owner deleting it is a
-  // clearer signal than any expiry date.
-  const { data: folder } = await adminDb(event)
-    .from('folders')
-    .select('id')
-    .eq('id', share.folder_id)
-    .is('deleted_at', null)
-    .maybeSingle()
-  if (!folder) throw createError({ statusCode: 404, message: 'Link not found' })
+  /*
+   * A share whose target is in the trash is dead: the owner deleting it is a
+   * clearer signal than any expiry date. The same rule for a file — and a file
+   * also has to still be uploaded, or the link would open onto nothing.
+   */
+  if (share.file_id) {
+    const { data: file } = await adminDb(event)
+      .from('files')
+      .select('id')
+      .eq('id', share.file_id)
+      .eq('status', 'ready')
+      .is('deleted_at', null)
+      .maybeSingle()
+    if (!file) throw createError({ statusCode: 404, message: 'Link not found' })
+  } else {
+    const { data: folder } = await adminDb(event)
+      .from('folders')
+      .select('id')
+      .eq('id', share.folder_id!)
+      .is('deleted_at', null)
+      .maybeSingle()
+    if (!folder) throw createError({ statusCode: 404, message: 'Link not found' })
+  }
 
   return {
     id: share.id,
+    kind: share.file_id ? ('file' as const) : ('folder' as const),
     folderId: share.folder_id,
+    fileId: share.file_id,
     createdBy: share.created_by,
     permission: share.permission as 'read' | 'upload',
     expiresAt: share.expires_at,
@@ -81,6 +113,9 @@ export async function assertFolderInShare(
   share: ResolvedShare,
   folderId: string,
 ): Promise<void> {
+  // A file share scopes nothing but that file.
+  requireFolderShare(share)
+
   /*
    * The folder is always read, even when it is the share's own root.
    *
@@ -104,8 +139,32 @@ export async function assertFolderInShare(
   }
 }
 
-/** Same check for a file, via the folder it lives in. */
+/**
+ * Same check for a file, via the folder it lives in — or the file itself, when
+ * the link points straight at it.
+ */
 export async function assertFileInShare(event: H3Event, share: ResolvedShare, fileId: string) {
+  /*
+   * A file share authorises exactly one file and nothing around it: not its
+   * siblings, not its folder. Checked before the folder walk below, which would
+   * otherwise dereference a null folderId.
+   */
+  if (share.kind === 'file') {
+    if (share.fileId !== fileId) throw createError({ statusCode: 404, message: 'Not found' })
+
+    const { data: only } = await adminDb(event)
+      .from('files')
+      .select(
+        'id, folder_id, name, mime_type, extension, status, preview_status, owner_id, size_bytes',
+      )
+      .eq('id', fileId)
+      .is('deleted_at', null)
+      .maybeSingle()
+
+    if (!only) throw createError({ statusCode: 404, message: 'Not found' })
+    return only
+  }
+
   const { data: file } = await adminDb(event)
     .from('files')
     .select(
@@ -118,6 +177,31 @@ export async function assertFileInShare(event: H3Event, share: ResolvedShare, fi
   if (!file) throw createError({ statusCode: 404, message: 'Not found' })
   await assertFolderInShare(event, share, file.folder_id)
   return file
+}
+
+/**
+ * Narrows a share to a folder one.
+ *
+ * Every `/api/share/:token/**` route below the landing endpoint is written for a
+ * folder — listing, uploading, creating subfolders. Handed a file share they
+ * would read `share.folderId` as null and behave unpredictably, so each says
+ * which shape it takes.
+ */
+export function requireFolderShare(share: ResolvedShare): asserts share is ResolvedShare & {
+  folderId: string
+} {
+  if (share.kind !== 'folder') {
+    throw createError({ statusCode: 404, message: 'Not found' })
+  }
+}
+
+/** The mirror of the above, for the routes that serve a single shared file. */
+export function requireFileShare(share: ResolvedShare): asserts share is ResolvedShare & {
+  fileId: string
+} {
+  if (share.kind !== 'file' || !share.fileId) {
+    throw createError({ statusCode: 404, message: 'Not found' })
+  }
 }
 
 export function requireUploadShare(share: ResolvedShare) {

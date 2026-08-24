@@ -23,6 +23,17 @@ import {
   type UploadEntry,
 } from '~/utils/directoryUpload'
 import type { FileRow, FolderRow } from '~~/shared/types'
+/*
+ * Imported by hand, not auto-imported.
+ *
+ * Nuxt names a component from its path and drops a repeated directory prefix
+ * only when the name begins with that whole segment: `share/ShareModal` becomes
+ * `ShareModal`, `share/SharedFile` becomes `ShareSharedFile`. Getting that wrong
+ * is a runtime "failed to resolve component" that no build step catches, and it
+ * has caught me three times in this directory. An explicit import has no rule to
+ * get wrong — and needs no rescan when the file is new.
+ */
+import ShareFileModal from '~/components/share/FileModal.vue'
 
 const route = useRoute()
 const user = useSupabaseUser()
@@ -610,7 +621,7 @@ function openDetails() {
 
 // ── sharing ─────────────────────────────────────────────────────────────────
 const showShare = ref(false)
-const shareTarget = ref<{ id: string; name: string } | null>(null)
+const shareTarget = ref<{ id: string; name: string; kind?: 'folder' | 'file' } | null>(null)
 
 // The share badge and the menu wording both come from the listing, so closing
 // the dialog has to re-read it — otherwise a folder you just stopped sharing
@@ -619,10 +630,16 @@ watch(showShare, (open) => {
   if (!open) refresh()
 })
 
-function openShare(target?: { id: string; name: string }) {
-  // Sharing a selected subfolder, or the folder you are currently looking at.
+function openShare(target?: { id: string; name: string; kind?: 'folder' | 'file' }) {
+  /*
+   * A selected file, a selected subfolder, or the folder you are looking at —
+   * in that order, because a selection is more specific than the page.
+   */
   shareTarget.value =
     target ??
+    (selectedFile.value
+      ? { id: selectedFile.value.id, name: selectedFile.value.name, kind: 'file' as const }
+      : null) ??
     (selectedFolder.value
       ? { id: selectedFolder.value.id, name: selectedFolder.value.name }
       : null) ??
@@ -743,6 +760,10 @@ const menuOptions = computed<DropdownOption[]>(() => {
       label: selectedIsShared.value ? 'Manage sharing…' : 'Share…',
       key: 'share',
     })
+  }
+  // A single file can be shared by link, without making a folder for it first.
+  if (isOwner.value && n === 1 && selectedFile.value) {
+    options.push({ label: 'Get a link…', key: 'share' })
   }
   if (canModifySelection.value) {
     if (options.length) options.push({ type: 'divider', key: 'd1' })
@@ -1241,8 +1262,16 @@ function confirmDelete() {
 
     <BrowserDetailsModal v-model:show="showDetails" :target="detailsTarget" />
 
+    <!-- Two dialogs, because a file share and a folder share have little in
+         common beyond the word: no upload permission, no invitations. -->
+    <ShareFileModal
+      v-if="shareTarget?.kind === 'file'"
+      v-model:show="showShare"
+      :file-id="shareTarget.id"
+      :file-name="shareTarget.name"
+    />
     <ShareModal
-      v-if="shareTarget"
+      v-else-if="shareTarget"
       v-model:show="showShare"
       :folder-id="shareTarget.id"
       :folder-name="shareTarget.name"

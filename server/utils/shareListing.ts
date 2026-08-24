@@ -8,6 +8,9 @@ import type { ResolvedShare } from './resolveShare'
  * visitor must not learn the names of folders above what was shared with them.
  */
 export async function listShareFolder(event: H3Event, share: ResolvedShare, folderId: string) {
+  // A listing only means something for a folder share.
+  requireFolderShare(share)
+
   const db = adminDb(event)
 
   const { data: folder } = await db

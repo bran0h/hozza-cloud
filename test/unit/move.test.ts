@@ -58,13 +58,19 @@ describe('an in-app drag is not an upload', () => {
 
 describe('the move endpoint', () => {
   const src = read('server/api/items/move.post.ts')
+  /*
+   * The rules live in one place so the drive and the share view cannot drift
+   * apart — only the "may this caller move this?" decision differs, and that is
+   * a callback each endpoint supplies.
+   */
+  const rules = read('server/utils/moveItems.ts')
 
   it('requires write access to the destination', () => {
     expect(src).toMatch(/requireFolderWrite\(event, body\.targetFolderId\)/)
   })
 
   it('refuses to move a drive root', () => {
-    expect(src).toMatch(/a drive root cannot be moved/)
+    expect(rules).toMatch(/a drive root cannot be moved/)
   })
 
   it('will not move a folder into its own subtree', () => {
@@ -73,7 +79,7 @@ describe('the move endpoint', () => {
      * a folder inside its own subtree makes that walk never terminate — and
      * every query built on the chain is wrong from then on.
      */
-    expect(src).toMatch(/assertMoveIsAcyclic/)
+    expect(rules).toMatch(/assertMoveIsAcyclic/)
 
     const guard = read('server/utils/moveGuard.ts')
     expect(guard, 'checks self but not descendants').toMatch(/ancestor_ids.*includes\(folderId\)/s)
@@ -86,7 +92,7 @@ describe('the move endpoint', () => {
 
   it('only lets the owner move a folder, not an upload-share member', () => {
     // Upload rights let you add to a folder, not rearrange someone else's.
-    expect(src).toMatch(/perm !== 'owner'[\s\S]{0,120}not yours to move/)
+    expect(src).toMatch(/mayMoveFolder:[\s\S]{0,140}=== 'owner'/)
   })
 
   it('lets an upload-share member move only their own files', () => {
@@ -96,16 +102,16 @@ describe('the move endpoint', () => {
   it('skips what it cannot move instead of failing the batch', () => {
     // Thirty files onto a folder where one name collides should move
     // twenty-nine and say so.
-    expect(src).toMatch(/return \{ moved, skipped \}/)
+    expect(rules).toMatch(/return \{ moved, skipped \}/)
   })
 
   it('renames a colliding file rather than dropping it', () => {
-    expect(src).toMatch(/uniqueNameInFolder\(db, body\.targetFolderId, file\.name\)/)
+    expect(rules).toMatch(/uniqueNameInFolder\(db, req\.targetFolderId, file\.name\)/)
   })
 
   it('claims folder names within the batch', () => {
     // Two folders of the same name in one selection must not both land.
-    expect(src).toMatch(/taken\.add\(folder\.name\.toLowerCase\(\)\)/)
+    expect(rules).toMatch(/taken\.add\(folder\.name\.toLowerCase\(\)\)/)
   })
 })
 
@@ -131,5 +137,84 @@ describe('the move menu', () => {
     const start = drive.slice(drive.indexOf('function onDragStart('))
     const body = start.slice(0, start.indexOf('\n}'))
     expect(body).toMatch(/if \(!selection\.has\(id\)\) selection\.clear\(\)/)
+  })
+})
+
+/**
+ * Breadcrumbs are the only way to move something *up* without navigating away
+ * first — and navigating away loses the selection on the way.
+ */
+describe('breadcrumbs receive drops', () => {
+  for (const rel of ['app/pages/drive/[[id]].vue', 'app/pages/s/[token]/[[id]].vue']) {
+    const src = read(rel)
+
+    it(`${rel} accepts a drop on a crumb`, () => {
+      expect(src).toMatch(/@dragover="onCrumbDragOver/)
+      expect(src).toMatch(/@drop="onCrumbDrop/)
+    })
+
+    it(`${rel} does not offer the folder already open as a destination`, () => {
+      // The server would report it as "already there"; better not to invite it.
+      const over = src.slice(src.indexOf('function onCrumbDragOver('))
+      expect(over.slice(0, over.indexOf('\n}'))).toMatch(/data\.value\?\.folder\.id/)
+    })
+
+    it(`${rel} highlights the crumb with CSS, not a utility`, () => {
+      // The class lands on a naive-ui component root, where a utility loses to
+      // its own unlayered rules.
+      expect(src).toMatch(/\.is-crumb-target\s*\{/)
+    })
+  }
+})
+
+/**
+ * The share view moves things too, but inside the share and only what the
+ * visitor added — a link is not an invitation to reorganise someone's drive.
+ */
+describe('moving inside a share', () => {
+  const src = read('server/api/share/[token]/move.post.ts')
+  const page = read('app/pages/s/[token]/[[id]].vue')
+
+  it('needs an upload link and an account', () => {
+    expect(src).toMatch(/requireUploadShare\(share\)/)
+    expect(src).toMatch(/requireUser\(event\)/)
+  })
+
+  it('checks both ends against the shared subtree', () => {
+    // Otherwise a link becomes a way to move files anywhere in the drive.
+    const calls = src.match(/assertFolderInShare\(/g) ?? []
+    expect(calls.length, 'destination and every source must be checked').toBeGreaterThanOrEqual(3)
+  })
+
+  it('only moves what the visitor added', () => {
+    expect(src).toMatch(/isOwnedByVisitor\(event, folder\)/)
+    expect(src).toMatch(/isOwnedByVisitor\(event, file\)/)
+  })
+
+  it('refuses to relocate the shared folder itself', () => {
+    // It is the boundary of the share, not an item inside it.
+    expect(src).toMatch(/folder\.id === share\.folderId\) return false/)
+  })
+
+  it('shares the drive rules rather than restating them', () => {
+    expect(src).toMatch(/moveItems\(event, \{/)
+  })
+
+  it('does not let a drag imply a move that would be refused', () => {
+    const start = page.slice(page.indexOf('function onDragStart('))
+    const body = start.slice(0, start.indexOf('\n}'))
+    expect(body).toMatch(/needsSignIn\.value \|\| !isMine\(row\)/)
+    expect(body).toMatch(/e\.preventDefault\(\)/)
+  })
+
+  it('hides move-up at the share root, where up is outside the share', () => {
+    expect(page).toMatch(
+      /if \(parentFolderId\.value\) options\.push\(\{ label: 'Move up one folder'/,
+    )
+  })
+
+  it('treats an in-app drag as a move, not an upload', () => {
+    const onDrop = page.slice(page.indexOf('async function onDrop('))
+    expect(onDrop.slice(0, onDrop.indexOf('\n}'))).toMatch(/if \(isInternalDrag\(e\)\) return/)
   })
 })

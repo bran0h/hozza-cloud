@@ -2050,6 +2050,103 @@ check('recipient cannot view details of an unshared folder', f.status === 404, `
   check('the creator can delete their own empty folder', v.status === 200, `HTTP ${v.status}`)
 
   /*
+   * Moving inside a share: only what you added, and only within the subtree.
+   * A link is not an invitation to reorganise somebody's drive.
+   */
+  {
+    const up = await asFriend(`/api/share/${uploadToken}/uploads`, {
+      method: 'POST',
+      body: JSON.stringify({
+        folderId: shareChild.id,
+        name: 'to-move.png',
+        sizeBytes: png.length,
+        mimeType: 'image/png',
+      }),
+    })
+    const movable = up.body?.fileId
+    await markReady(movable, png.length)
+
+    const sub = await asFriend(`/api/share/${uploadToken}/folders`, {
+      method: 'POST',
+      body: JSON.stringify({ parentId: shareChild.id, name: 'Sub for moving' }),
+    })
+    const subId = sub.body?.id
+
+    let m = await asFriend(`/api/share/${uploadToken}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ fileIds: [movable], targetFolderId: subId }),
+    })
+    check(
+      'a visitor can move their own upload inside the share',
+      m.body?.moved === 1,
+      JSON.stringify(m.body),
+    )
+
+    m = await asFriend(`/api/share/${uploadToken}/folders/${subId}`)
+    check(
+      'and it is in the destination',
+      m.body?.files?.some((f) => f.id === movable),
+      'present',
+    )
+
+    // Out of the share entirely: the drive root is not in the subtree.
+    m = await asFriend(`/api/share/${uploadToken}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ fileIds: [movable], targetFolderId: rootId }),
+    })
+    check(
+      'a link cannot move files out of the share',
+      m.status === 404,
+      `HTTP ${m.status} — 200 would make a link a way into the whole drive`,
+    )
+
+    // Somebody else's file inside the same share.
+    const ownerFile = await api(`/api/folders/${shareChild.id}/uploads`, {
+      method: 'POST',
+      body: JSON.stringify({ name: 'owners.png', sizeBytes: png.length, mimeType: 'image/png' }),
+    }).then((x) => x.body?.fileId)
+    await markReady(ownerFile, png.length)
+
+    m = await asFriend(`/api/share/${uploadToken}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ fileIds: [ownerFile], targetFolderId: subId }),
+    })
+    check(
+      "a visitor cannot move somebody else's file",
+      m.body?.moved === 0,
+      JSON.stringify(m.body?.skipped),
+    )
+
+    // The shared folder itself is the boundary of the share.
+    m = await asFriend(`/api/share/${uploadToken}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ folderIds: [shareChild.id], targetFolderId: subId }),
+    })
+    check(
+      'the shared folder itself cannot be relocated',
+      m.body?.moved === 0,
+      JSON.stringify(m.body?.skipped),
+    )
+
+    const anonMove = await anon(`/api/share/${uploadToken}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ fileIds: [movable], targetFolderId: subId }),
+    })
+    check(
+      'moving through a link needs an account',
+      anonMove.status === 401,
+      `HTTP ${anonMove.status}`,
+    )
+
+    await asFriend(`/api/share/${uploadToken}/files/${movable}`, { method: 'DELETE' })
+    await asFriend(`/api/share/${uploadToken}/folders/${subId}`, { method: 'DELETE' })
+    await api('/api/items/delete', {
+      method: 'POST',
+      body: JSON.stringify({ folderIds: [], fileIds: [ownerFile] }),
+    })
+  }
+
+  /*
    * A read-only link grants none of this, session or not. A fresh link: the
    * earlier read token was revoked further up, so reusing it would have passed
    * for the wrong reason.

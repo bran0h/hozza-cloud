@@ -252,6 +252,42 @@ function openCrumb(crumb: Crumb) {
   return crumb.id ? openFolder(crumb.id) : navigateTo('/drive')
 }
 
+/*
+ * Breadcrumbs as drop targets — dragging up the tree is how you move something
+ * out of where it is, and the alternative was navigating away first and losing
+ * the selection on the way.
+ *
+ * `null` is my own drive root, which has no folder id until the listing arrives;
+ * driveRootId supplies it.
+ */
+const crumbOver = ref<string | null>(null)
+
+function crumbTarget(crumb: Crumb): string | null {
+  return crumb.id ?? driveRootId.value ?? null
+}
+
+function onCrumbDragOver(e: DragEvent, crumb: Crumb) {
+  const target = crumbTarget(crumb)
+  if (!target || !isInternalDrag(e) || !drag.canDropInto(target)) return
+  // The last crumb is the folder already being viewed; dropping there is a
+  // no-op the server would report as "already there".
+  if (target === data.value?.folder.id) return
+
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  crumbOver.value = target
+}
+
+async function onCrumbDrop(e: DragEvent, crumb: Crumb) {
+  crumbOver.value = null
+  const target = crumbTarget(crumb)
+  if (!target || !isInternalDrag(e)) return
+
+  e.preventDefault()
+  e.stopPropagation()
+  await onDropInto(e, target)
+}
+
 const viewerIndex = ref<number | null>(null)
 
 // Only the files the viewer can actually step through: a pending upload has no
@@ -869,7 +905,11 @@ function confirmDelete() {
           <NBreadcrumbItem
             v-for="(crumb, i) in crumbs"
             :key="crumb.id ?? `root-${i}`"
+            :class="{ 'is-crumb-target': crumbOver === crumbTarget(crumb) }"
             @click="openCrumb(crumb)"
+            @dragover="onCrumbDragOver($event, crumb)"
+            @dragleave="crumbOver = null"
+            @drop="onCrumbDrop($event, crumb)"
           >
             {{ crumb.name }}
           </NBreadcrumbItem>
@@ -1172,3 +1212,18 @@ function confirmDelete() {
     <AccessLostModal :show="accessLost" />
   </div>
 </template>
+
+<style scoped>
+/*
+ * A breadcrumb under a drag it would accept.
+ *
+ * Plain CSS rather than a utility: the class lands on a naive-ui component root,
+ * where an `@apply bg-*` would lose to its own unlayered rules (PLAN §8.4b).
+ */
+.is-crumb-target {
+  background: rgb(59 130 246 / 18%);
+  border-radius: 6px;
+  outline: 2px solid var(--color-brand);
+  outline-offset: 1px;
+}
+</style>

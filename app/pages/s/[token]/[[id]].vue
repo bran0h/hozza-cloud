@@ -186,10 +186,19 @@ const menuOptions = computed<DropdownOption[]>(() => {
         ]
       : [{ label: 'Open', key: 'open' }]
 
-  // Deleting is offered only for what this visitor added, and only on links
-  // that accept uploads — the server enforces both regardless.
+  // Moving and deleting are offered only for what this visitor added, and only
+  // on links that accept uploads — the server enforces both regardless.
   if (canUpload.value && t.mine) {
-    options.push({ type: 'divider', key: 'd0' }, { label: 'Remove', key: 'remove' })
+    options.push({ type: 'divider', key: 'd0' })
+
+    /*
+     * Only where there is somewhere to go. At the share's own root the folder
+     * above is outside the share, so there is no "up" to offer — and the shared
+     * folder itself is the boundary, never a thing to relocate.
+     */
+    if (parentFolderId.value) options.push({ label: 'Move up one folder', key: 'move-up' })
+
+    options.push({ label: 'Remove', key: 'remove' })
   }
   return options
 })
@@ -208,6 +217,7 @@ function onMenuSelect(key: string) {
 
   if (key === 'open') return t.kind === 'file' ? openFile(t.id) : openFolder(t.id)
   if (key === 'download') return download(t.id)
+  if (key === 'move-up') return void moveToParent({ id: t.id }, t.kind)
   if (key === 'remove') return confirmRemove(t)
 }
 
@@ -240,6 +250,95 @@ function confirmRemove(t: { kind: 'file' | 'folder'; id: string; name: string })
 
 // Touch equivalent of a right-click on the background.
 const bgPress = useLongPress((e) => openBackgroundMenu(e as unknown as MouseEvent))
+
+// ── move ────────────────────────────────────────────────────────────────────
+/*
+ * Everything stays inside the share: the endpoint checks both ends against the
+ * shared subtree, and only what you added yourself can be moved. The folder's
+ * owner rearranges their own drive from the drive.
+ */
+const drag = useItemDrag()
+
+/** Whose items these are, so a drag only offers what the server would accept. */
+function isMine(row: any) {
+  return Boolean(row?.mine)
+}
+
+function onDragStart(e: DragEvent, row: any, kind: 'file' | 'folder') {
+  if (!canUpload.value || needsSignIn.value || !isMine(row)) {
+    // Nothing to drag: the move would be refused, so do not imply otherwise.
+    e.preventDefault()
+    return
+  }
+  drag.start(e, {
+    fileIds: kind === 'file' ? [row.id] : [],
+    folderIds: kind === 'folder' ? [row.id] : [],
+  })
+}
+
+async function runMove(body: { folderIds: string[]; fileIds: string[]; targetFolderId: string }) {
+  if (!body.folderIds.length && !body.fileIds.length) return
+  try {
+    const res = await $fetch<{
+      moved: number
+      skipped: Array<{ name?: string; reason: string }>
+    }>(`/api/share/${token.value}/move`, { method: 'POST', body })
+
+    await refresh()
+    if (res.moved && !res.skipped.length) {
+      message.success(`Moved ${res.moved} ${res.moved === 1 ? 'item' : 'items'}`)
+    } else if (res.moved) {
+      message.warning(`Moved ${res.moved}; ${res.skipped.length} skipped`)
+    } else {
+      message.warning(`Nothing moved — ${res.skipped[0]?.reason ?? 'not allowed'}`)
+    }
+  } catch (e: any) {
+    message.error(e?.data?.message ?? 'Could not move')
+  }
+}
+
+async function onDropInto(e: DragEvent, targetFolderId: string) {
+  const payload = drag.read(e)
+  drag.end()
+  if (!payload) return
+  await runMove({ ...payload, targetFolderId })
+}
+
+/** The folder above this one, as long as it is still inside the share. */
+const parentFolderId = computed(() => {
+  const d = data.value
+  if (!d || d.isRoot) return null
+  return d.folder.parentId ?? null
+})
+
+async function moveToParent(row: any, kind: 'file' | 'folder') {
+  const target = parentFolderId.value
+  if (!target) return
+  await runMove({
+    fileIds: kind === 'file' ? [row.id] : [],
+    folderIds: kind === 'folder' ? [row.id] : [],
+    targetFolderId: target,
+  })
+}
+
+// Breadcrumbs are drop targets here too, for dragging back up the share.
+const crumbOver = ref<string | null>(null)
+
+function onCrumbDragOver(e: DragEvent, id: string | null) {
+  if (!id || !isInternalDrag(e) || !drag.canDropInto(id)) return
+  if (id === data.value?.folder.id) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  crumbOver.value = id
+}
+
+async function onCrumbDrop(e: DragEvent, id: string | null) {
+  crumbOver.value = null
+  if (!id || !isInternalDrag(e)) return
+  e.preventDefault()
+  e.stopPropagation()
+  await onDropInto(e, id)
+}
 
 // ── new folder (upload-permission links only) ───────────────────────────────
 const showNewFolder = ref(false)
@@ -329,8 +428,9 @@ function pickFiles() {
 const dragging = ref(false)
 let dragDepth = 0
 
-function onDragEnter() {
-  if (!canUpload.value) return
+function onDragEnter(e: DragEvent) {
+  // No upload overlay over a move.
+  if (isInternalDrag(e) || !canUpload.value) return
   dragDepth++
   dragging.value = true
 }
@@ -346,6 +446,11 @@ function onDragLeave() {
 async function onDrop(e: DragEvent) {
   dragDepth = 0
   dragging.value = false
+
+  // An in-app drag is a move, not an upload — without this, dropping a file
+  // into a folder here would upload a second copy of it.
+  if (isInternalDrag(e)) return
+
   if (!canUpload.value || !data.value || !e.dataTransfer) return
 
   // Better to say why now than to let every file fail with a 401.
@@ -536,14 +641,26 @@ watch(
 
       <template v-else-if="data">
         <div class="mb-5 flex flex-wrap items-center justify-between gap-4 select-none">
+          <!-- Drop targets as well as links: dragging up the tree is how you
+               move something out of where it is. -->
           <NBreadcrumb>
-            <NBreadcrumbItem @click="navigateTo(`/s/${token}`)">
+            <NBreadcrumbItem
+              :class="{ 'is-crumb-target': crumbOver === (data.breadcrumbs[0]?.id ?? null) }"
+              @click="navigateTo(`/s/${token}`)"
+              @dragover="onCrumbDragOver($event, data.breadcrumbs[0]?.id ?? null)"
+              @dragleave="crumbOver = null"
+              @drop="onCrumbDrop($event, data.breadcrumbs[0]?.id ?? null)"
+            >
               {{ data.breadcrumbs.length || !data.isRoot ? 'Shared' : data.folder.name }}
             </NBreadcrumbItem>
             <NBreadcrumbItem
               v-for="crumb in data.breadcrumbs.slice(1)"
               :key="crumb.id"
+              :class="{ 'is-crumb-target': crumbOver === crumb.id }"
               @click="openFolder(crumb.id)"
+              @dragover="onCrumbDragOver($event, crumb.id)"
+              @dragleave="crumbOver = null"
+              @drop="onCrumbDrop($event, crumb.id)"
             >
               {{ crumb.name }}
             </NBreadcrumbItem>
@@ -675,6 +792,9 @@ watch(
               kind="folder"
               @open="openFolder(f.id)"
               @contextmenu="openMenu($event, 'folder', f)"
+              @dragstart="onDragStart($event, f, 'folder')"
+              @dragend="drag.end()"
+              @drop="onDropInto($event, f.id)"
             />
             <BrowserPendingRow v-for="u in pendingUploads" :key="u.id" :item="u" />
             <BrowserItemRow
@@ -684,6 +804,8 @@ watch(
               kind="file"
               @open="openFile(f.id)"
               @contextmenu="openMenu($event, 'file', f)"
+              @dragstart="onDragStart($event, f, 'file')"
+              @dragend="drag.end()"
             />
           </div>
         </div>
@@ -700,6 +822,9 @@ watch(
                 :folder="f"
                 @open="openFolder(f.id)"
                 @contextmenu="openMenu($event, 'folder', f)"
+                @dragstart="onDragStart($event, f, 'folder')"
+                @dragend="drag.end()"
+                @drop="onDropInto($event, f.id)"
               />
             </div>
           </section>
@@ -717,6 +842,8 @@ watch(
                 :thumb-src="`/api/share/${token}/files/${f.id}/url?variant=thumb`"
                 @open="openFile(f.id)"
                 @contextmenu="openMenu($event, 'file', f)"
+                @dragstart="onDragStart($event, f, 'file')"
+                @dragend="drag.end()"
               />
             </div>
           </section>
@@ -779,3 +906,17 @@ watch(
     />
   </div>
 </template>
+
+<style scoped>
+/*
+ * A breadcrumb under a drag it would accept. Plain CSS: the class lands on a
+ * naive-ui component root, where a utility would lose to its own unlayered
+ * rules (PLAN §8.4b).
+ */
+.is-crumb-target {
+  background: rgb(59 130 246 / 18%);
+  border-radius: 6px;
+  outline: 2px solid var(--color-brand);
+  outline-offset: 1px;
+}
+</style>

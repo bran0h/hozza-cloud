@@ -9,6 +9,21 @@ export interface UploadTicket {
   /** Must be sent verbatim on the PUT — they are part of the signature. */
   headers: Record<string, string>
   expiresIn: number
+  /**
+   * Set instead of a single PUT for a file over the multipart threshold.
+   *
+   * **The server decides, not the client.** The threshold is a setting an admin
+   * can change, and a client that made the choice itself would keep using
+   * whichever it was built with. When this is present, `uploadUrl` is empty.
+   */
+  multipart?: MultipartPlan
+}
+
+export interface MultipartPlan {
+  uploadId: string
+  /** Every part is this size except the last. */
+  partSize: number
+  parts: Array<{ partNumber: number; url: string }>
 }
 
 export interface FileRecord {

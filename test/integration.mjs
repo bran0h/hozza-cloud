@@ -442,6 +442,138 @@ check(
   )
 }
 
+// ── server-side previews ────────────────────────────────────────────────────
+/*
+ * The generator itself needs an object in R2, which this suite never writes, so
+ * what is checked here is the plumbing: the task exists, it is admin-only, and
+ * a dry run reports without touching anything.
+ */
+{
+  r = await api('/api/admin/maintenance', {
+    method: 'POST',
+    body: JSON.stringify({ task: 'backfill-previews', dryRun: true }),
+  })
+  check(
+    'the preview backfill runs as its own task',
+    r.status === 200 && r.body?.previews !== null && r.body?.previews !== undefined,
+    `HTTP ${r.status} ${JSON.stringify(r.body?.previews)}`,
+  )
+  check(
+    'and reports a dry run as a dry run',
+    r.body?.previews?.dryRun === true,
+    JSON.stringify(r.body?.previews),
+  )
+
+  r = await api('/api/admin/maintenance', {
+    method: 'POST',
+    body: JSON.stringify({ task: 'both', dryRun: true }),
+  })
+  check(
+    '"both" includes it alongside the purge and the sweep',
+    r.body?.purgeTrash && r.body?.sweepUploads && r.body?.previews,
+    Object.keys(r.body ?? {}).join(', '),
+  )
+
+  const anonTask = await fetch(`${BASE}/api/admin/maintenance?task=backfill-previews`, {
+    redirect: 'manual',
+  })
+  check(
+    'the backfill is not open to the world',
+    anonTask.status === 401 || anonTask.status === 403 || anonTask.status === 302,
+    `HTTP ${anonTask.status}`,
+  )
+}
+
+// ── multipart uploads ───────────────────────────────────────────────────────
+/*
+ * Only the handshake is exercised here — the parts themselves would mean
+ * writing to R2, which this suite deliberately never does.
+ */
+{
+  const threshold = 104857600
+
+  r = await api(`/api/folders/${photosId}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'huge.bin',
+      sizeBytes: threshold + 1,
+      mimeType: 'application/octet-stream',
+    }),
+  })
+  check(
+    'a file over the threshold gets a part plan',
+    r.status === 200 && !!r.body?.multipart?.uploadId,
+    `HTTP ${r.status} ${r.body?.multipart ? 'multipart' : 'single'}`,
+  )
+  check(
+    'and no single upload URL, since the parts are the upload',
+    r.body?.uploadUrl === '',
+    `uploadUrl=${JSON.stringify(r.body?.uploadUrl)}`,
+  )
+  check(
+    'the plan covers the whole file',
+    (r.body?.multipart?.parts?.length ?? 0) * (r.body?.multipart?.partSize ?? 0) >= threshold + 1,
+    `${r.body?.multipart?.parts?.length} × ${r.body?.multipart?.partSize}`,
+  )
+  check(
+    'parts are numbered from one, in order',
+    r.body?.multipart?.parts?.every((p, i) => p.partNumber === i + 1 && !!p.url),
+    'numbered',
+  )
+
+  const bigFileId = r.body?.fileId
+  const uploadId = r.body?.multipart?.uploadId
+
+  // A small file still takes the single-PUT path.
+  const small = await api(`/api/folders/${photosId}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'small.png', sizeBytes: 1024, mimeType: 'image/png' }),
+  })
+  check(
+    'a small file still gets one URL',
+    !small.body?.multipart && !!small.body?.uploadUrl,
+    small.body?.multipart ? 'got a part plan' : 'single',
+  )
+
+  r = await api(`/api/files/${bigFileId}/multipart/complete`, {
+    method: 'POST',
+    body: JSON.stringify({ uploadId, parts: [{ partNumber: 1, etag: 'not-a-real-etag' }] }),
+  })
+  check(
+    'assembling with bogus parts fails rather than marking the file ready',
+    r.status === 502,
+    `HTTP ${r.status}`,
+  )
+
+  const state = await sql.query('select status from public.files where id = $1', [bigFileId])
+  check(
+    'and the row is still pending, not ready',
+    state.rows[0]?.status === 'pending',
+    state.rows[0]?.status,
+  )
+
+  r = await api(`/api/files/${bigFileId}/multipart?uploadId=${encodeURIComponent(uploadId)}`, {
+    method: 'DELETE',
+  })
+  check('an upload can be abandoned', r.status === 200, `HTTP ${r.status}`)
+
+  const anonPlan = await fetch(`${BASE}/api/files/${bigFileId}/multipart/complete`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ uploadId, parts: [{ partNumber: 1, etag: 'x' }] }),
+    redirect: 'manual',
+  })
+  check(
+    'assembly needs a session',
+    anonPlan.status === 401 || anonPlan.status === 302,
+    `HTTP ${anonPlan.status}`,
+  )
+
+  await sql.query('delete from public.files where id = any($1)', [
+    [bigFileId, small.body?.fileId].filter(Boolean),
+  ])
+}
+
 // ── move ────────────────────────────────────────────────────────────────────
 {
   // A little tree to move things around in.

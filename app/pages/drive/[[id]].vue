@@ -667,6 +667,9 @@ const menuOptions = computed<DropdownOption[]>(() => {
             { label: 'New folder', key: 'new-folder' },
           ]
         : []),
+      ...(data.value && !data.value.isVirtual && !isEmpty.value
+        ? [{ label: 'Download this folder as zip', key: 'zip' }]
+        : []),
       ...(isOwner.value
         ? [
             {
@@ -717,6 +720,9 @@ const menuOptions = computed<DropdownOption[]>(() => {
         label: `Download ${files} file${files === 1 ? '' : 's'}`,
         key: 'download',
       })
+  }
+  if (n === 1 && selectedFolder.value) {
+    options.push({ label: 'Download as zip', key: 'zip' })
   }
   if (isOwner.value && n === 1 && selectedFolder.value) {
     options.push({
@@ -783,6 +789,9 @@ function onMenuSelect(key: string) {
     case 'toggle-view':
       view.value = view.value === 'grid' ? 'list' : 'grid'
       break
+    case 'zip':
+      downloadZip()
+      break
     case 'move':
       openMove()
       break
@@ -796,6 +805,19 @@ function onMenuSelect(key: string) {
 }
 
 // ── bulk actions ────────────────────────────────────────────────────────────
+/*
+ * A whole folder in one file, instead of a popup per file.
+ *
+ * A plain navigation, not a fetch: the archive is streamed and built as it
+ * goes, and pulling it through JavaScript would mean holding all of it in
+ * memory before saving anything.
+ */
+function downloadZip() {
+  const id = selection.only.value ?? data.value?.folder.id
+  if (!id) return
+  window.location.href = `/api/folders/${id}/zip`
+}
+
 function downloadSelection() {
   const ids = selection.fileIds.value
   if (!ids.length) return

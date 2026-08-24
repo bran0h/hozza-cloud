@@ -10,6 +10,7 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import type { Readable } from 'node:stream'
 
 let client: S3Client | null = null
 
@@ -98,7 +99,7 @@ export async function presignGet(opts: {
 }
 
 /** RFC 5987 encoding so non-ASCII filenames survive the header. */
-function contentDisposition(kind: 'inline' | 'attachment', name?: string): string {
+export function contentDisposition(kind: 'inline' | 'attachment', name?: string): string {
   if (!name) return kind
   const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
@@ -270,6 +271,24 @@ export async function getObjectBytes(key: string): Promise<Uint8Array | null> {
     const out = await r2().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
     const bytes = await out.Body?.transformToByteArray()
     return bytes ?? null
+  } catch (err: any) {
+    const status = err?.$metadata?.httpStatusCode
+    if (status === 404 || err?.name === 'NoSuchKey') return null
+    throw err
+  }
+}
+
+/**
+ * A readable stream of an object's bytes.
+ *
+ * Used for zipping a folder: the archive is streamed to the client as it is
+ * built, so a 500 MB folder never exists in this process's memory. Reading each
+ * file into a buffer first would defeat that entirely.
+ */
+export async function getObjectStream(key: string): Promise<Readable | null> {
+  try {
+    const out = await r2().send(new GetObjectCommand({ Bucket: bucket(), Key: key }))
+    return (out.Body as Readable) ?? null
   } catch (err: any) {
     const status = err?.$metadata?.httpStatusCode
     if (status === 404 || err?.name === 'NoSuchKey') return null

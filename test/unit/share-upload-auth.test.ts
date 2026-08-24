@@ -91,6 +91,9 @@ describe('the share page says so before it fails', () => {
   })
 
   it('does not offer upload actions in the menu that would fail', () => {
-    expect(page).toMatch(/if \(needsSignIn\.value\) return \[\{ label: 'Sign in to upload…'/)
+    // "Sign in to upload…" in place of the upload entries. The zip entry rides
+    // alongside because downloading is a read and needs no account.
+    expect(page).toMatch(/if \(needsSignIn\.value\) return \[[^\]]*'Sign in to upload…'/)
+    expect(page).not.toMatch(/if \(needsSignIn\.value\) return \[[^\]]*'Upload files…'/)
   })
 })

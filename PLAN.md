@@ -1787,6 +1787,33 @@ arrived with no preview and sat in the grid as a generic icon.
   the build used here and a test asserts it, so a deployment target whose binary
   omits it fails loudly rather than silently stopping at phone photos.
 
+## 15h. Zip download
+
+"Download 12 files" opened twelve popups and warned that the browser might block
+them. A folder now comes down as one archive: `GET /api/folders/:id/zip`, and
+`GET /api/share/:token/folders/:id/zip` for a link.
+
+- **Per folder, and a GET.** The browser has to navigate to it for a download to
+  happen; a POST would mean assembling the archive in JavaScript memory first,
+  which defeats streaming it. A folder id also keeps the URL short whatever the
+  folder holds — a selection of 500 ids would not fit in one.
+- **Nothing is buffered.** Each object is piped from R2 into the archive and out
+  to the client as it goes.
+- **Capped at 1 GB and 2,000 files.** Memory is not the constraint, wall clock
+  is: an archive killed at the function timeout hands the browser a truncated
+  zip with _no error at all_, so it refuses up front and says why.
+- **Media is stored, not deflated.** Compressing a JPEG spends the CPU this has
+  least of to save almost nothing.
+- **A file missing from storage is skipped**, not fatal — one absent object
+  should not cost someone the other nine hundred.
+- **Read access is enough**, since this copies rather than changes; and through a
+  link it needs no account, like every other read. `assertFolderInShare` keeps a
+  token to its own subtree.
+
+`archiver` 8 publishes its formats as classes (`new ZipArchive(...)`), not the
+factory every example shows — a test builds a real archive and checks the `PK`
+signature and the paths, because that difference is easy to get wrong silently.
+
 ## 16. Open decisions
 
 Defaults below are assumed unless you say otherwise; none block starting Phase 0.

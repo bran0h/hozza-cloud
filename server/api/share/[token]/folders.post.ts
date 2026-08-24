@@ -19,6 +19,10 @@ export default defineEventHandler(async (event) => {
   const share = await resolveShare(event, token)
   requireUploadShare(share)
 
+  // Writing through a link needs an account, like uploading does — a folder
+  // owned by "whoever made the link" is the same false attribution.
+  const user = await requireUser(event)
+
   const body = await parseBody(event, Body)
   await assertFolderInShare(event, share, body.parentId)
 
@@ -27,9 +31,9 @@ export default defineEventHandler(async (event) => {
     .insert({
       parent_id: body.parentId,
       name: body.name,
-      // Same attribution as an upload: owned by the link's creator, tagged with
-      // who actually made it. `ancestor_ids` is maintained by a trigger.
-      owner_id: share.createdBy,
+      // Owned by whoever created it, like an upload. `ancestor_ids` is
+      // maintained by a trigger.
+      owner_id: user.id,
       visitor_hash: visitorHash(event, true),
       share_id: share.id,
     })

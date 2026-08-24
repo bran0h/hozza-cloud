@@ -36,12 +36,22 @@ export function visitorHash(event: H3Event, create = false): string | null {
 }
 
 /**
- * Whether a row was added by this visitor.
+ * Whether a row was added by whoever is asking.
  *
- * A row with no `visitor_hash` predates the link or came from the owner's own
- * drive, so it belongs to nobody here and the answer is always no.
+ * Normally that is ownership: writing through a link requires an account now,
+ * and the uploader owns what they upload. The cookie is the fallback for rows
+ * created before that — those are owned by the link's creator, so ownership
+ * alone would lock the person who actually added them out of removing them.
+ *
+ * A row with neither is somebody else's, and the answer is no.
  */
-export function isOwnedByVisitor(event: H3Event, row: { visitor_hash?: string | null }): boolean {
-  const mine = visitorHash(event)
-  return Boolean(mine && row.visitor_hash && row.visitor_hash === mine)
+export async function isOwnedByVisitor(
+  event: H3Event,
+  row: { visitor_hash?: string | null; owner_id?: string | null },
+): Promise<boolean> {
+  const me = await currentUser(event)
+  if (me && row.owner_id && row.owner_id === me.id) return true
+
+  const cookieId = visitorHash(event)
+  return Boolean(cookieId && row.visitor_hash && row.visitor_hash === cookieId)
 }

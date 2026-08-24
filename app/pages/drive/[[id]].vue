@@ -5,7 +5,6 @@ import {
   NBreadcrumb,
   NBreadcrumbItem,
   NButton,
-  NButtonGroup,
   NDropdown,
   NEmpty,
   NInput,
@@ -173,15 +172,6 @@ const selectedFile = computed(
 )
 
 /** Columns in the list header, in render order. */
-const COLUMNS: Array<{ key: SortKey; cls: string }> = [
-  { key: 'name', cls: 'col-name' },
-  { key: 'type', cls: 'col-type' },
-  { key: 'owner', cls: 'col-owner' },
-  { key: 'size', cls: 'col-size' },
-  { key: 'created', cls: 'col-date' },
-  { key: 'modified', cls: 'col-date last' },
-]
-
 // ── navigation ──────────────────────────────────────────────────────────────
 function openFolder(id: string) {
   navigateTo(`/drive/${id}`)
@@ -802,45 +792,7 @@ function confirmDelete() {
           <!-- Right-aligned as one group, so the spacing between the actions
                is unaffected by where the row's free space is. -->
           <div class="ml-auto flex items-center gap-2.5">
-            <NButtonGroup size="small">
-              <NButton
-                :type="view === 'grid' ? 'primary' : 'default'"
-                :ghost="view === 'grid'"
-                aria-label="Grid view"
-                @click="view = 'grid'"
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <rect x="1" y="1" width="6" height="6" rx="1.4" />
-                  <rect x="9" y="1" width="6" height="6" rx="1.4" />
-                  <rect x="1" y="9" width="6" height="6" rx="1.4" />
-                  <rect x="9" y="9" width="6" height="6" rx="1.4" />
-                </svg>
-              </NButton>
-              <NButton
-                :type="view === 'list' ? 'primary' : 'default'"
-                :ghost="view === 'list'"
-                aria-label="List view"
-                @click="view = 'list'"
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <rect x="1" y="2" width="14" height="2" rx="1" />
-                  <rect x="1" y="7" width="14" height="2" rx="1" />
-                  <rect x="1" y="12" width="14" height="2" rx="1" />
-                </svg>
-              </NButton>
-            </NButtonGroup>
+            <BrowserViewToggle />
 
             <NTooltip v-if="canWrite" :delay="400">
               <template #trigger>
@@ -977,28 +929,7 @@ function confirmDelete() {
           class="overflow-x-auto [overscroll-behavior-x:contain] [-webkit-overflow-scrolling:touch]"
         >
           <div class="flex flex-col gap-0.5">
-            <div class="list-head">
-              <button
-                v-for="c in COLUMNS"
-                :key="c.key"
-                type="button"
-                class="col-btn"
-                :class="[c.cls, { active: sortKey === c.key }]"
-                :aria-sort="
-                  sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
-                "
-                @click="setSort(c.key)"
-              >
-                {{ SORT_LABELS[c.key] }}
-                <span
-                  v-if="sortKey === c.key"
-                  class="dir"
-                  :class="{ desc: sortDir === 'desc' }"
-                  aria-hidden="true"
-                  >↑</span
-                >
-              </button>
-            </div>
+            <BrowserListHeader />
 
             <BrowserItemRow
               v-for="f in sortedFolders"
@@ -1101,75 +1032,3 @@ function confirmDelete() {
     <AccessLostModal :show="accessLost" />
   </div>
 </template>
-
-<style scoped>
-/*
- * The list header's track definition must match ItemRow's `.browser-row`
- * exactly — a test asserts the two strings are identical, which is far easier
- * to read as CSS than as an arbitrary Tailwind value repeated across files.
- */
-.list-head {
-  display: grid;
-  grid-template-columns: minmax(260px, 1fr) 120px 150px 88px 160px 160px 36px;
-
-  /* Matches ItemRow.vue — the two must stay in step. */
-  min-width: 980px;
-  gap: 12px;
-  padding: 0 12px 8px;
-  margin-bottom: 6px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  opacity: 0.55;
-  user-select: none;
-  -webkit-user-select: none;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.col-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  /* One line, like the cells below it — a wrapped header shifts every row. */
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  margin: -2px -4px;
-  padding: 2px 4px;
-  font: inherit;
-  color: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
-  background: none;
-  border: 0;
-  border-radius: 4px;
-  cursor: pointer;
-}
-.col-btn:hover {
-  background: rgb(128 128 128 / 14%);
-}
-.col-btn:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 1px;
-}
-.col-btn.active {
-  font-weight: 600;
-  opacity: 1;
-}
-.col-size {
-  justify-content: flex-end;
-  text-align: right;
-}
-
-/* Rotated by a class rather than swapped, so the direction change animates. */
-.dir {
-  display: inline-block;
-  font-size: 13px;
-  line-height: 1;
-  transition: transform 0.18s ease;
-}
-.dir.desc {
-  transform: rotate(180deg);
-}
-</style>

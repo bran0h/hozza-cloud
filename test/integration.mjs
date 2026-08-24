@@ -1109,134 +1109,75 @@ a = await anon(`/api/share/${uploadToken}/uploads`, {
     mimeType: 'image/png',
   }),
 })
+/*
+ * Reading a link is anonymous; writing to one is not.
+ *
+ * `files.owner_id` is NOT NULL and an anonymous visitor has no profile, so an
+ * anonymous upload had to be attributed to whoever created the link — and the
+ * details panel then told the folder's owner they owned a file somebody else
+ * had put there.
+ */
 check(
-  'upload link accepts an anonymous upload',
-  a.status === 200 && !!a.body?.uploadUrl,
-  `HTTP ${a.status}`,
+  'an anonymous upload is refused, since it could not be attributed',
+  a.status === 401,
+  `HTTP ${a.status} — 200 would mean uploads are credited to the wrong account`,
 )
-if (a.body?.uploadUrl) {
-  await markReady(a.body.fileId, png.length)
 
-  // Same as the signed-in path: no object, so complete correctly refuses.
-  const done = await anon(`/api/share/${uploadToken}/files/${a.body.fileId}/complete`, {
+const anonComplete = await anon(`/api/share/${uploadToken}/files/${photosId}/complete`, {
+  method: 'POST',
+  body: JSON.stringify({}),
+})
+check(
+  'and so is the other half of the handshake',
+  anonComplete.status === 401,
+  `HTTP ${anonComplete.status}`,
+)
+
+const anonFolder = await anon(`/api/share/${uploadToken}/folders`, {
+  method: 'POST',
+  body: JSON.stringify({ parentId: shareChild.id, name: 'anon folder' }),
+})
+check(
+  'creating a folder through a link needs an account too',
+  anonFolder.status === 401,
+  `HTTP ${anonFolder.status}`,
+)
+
+// The link owner, signed in, uploading through their own link.
+r = await api(`/api/share/${uploadToken}/uploads`, {
+  method: 'POST',
+  body: JSON.stringify({
+    folderId: shareChild.id,
+    name: 'signed-in.png',
+    sizeBytes: png.length,
+    mimeType: 'image/png',
+  }),
+})
+check(
+  'a signed-in visitor can upload through the link',
+  r.status === 200 && !!r.body?.uploadUrl,
+  `HTTP ${r.status} ${r.body?.message ?? ''}`,
+)
+
+if (r.body?.uploadUrl) {
+  await markReady(r.body.fileId, png.length)
+
+  // Same as the signed-in drive path: no object, so complete correctly refuses.
+  const done = await api(`/api/share/${uploadToken}/files/${r.body.fileId}/complete`, {
     method: 'POST',
     body: JSON.stringify({}),
   })
   check(
-    'an anonymous complete is verified against storage too',
+    'a share complete is verified against storage too',
     done.status === 409,
     `HTTP ${done.status}`,
   )
 }
 /*
- * Visitor ownership.
- *
- * An upload link lets a stranger add files, so it has to let them undo that —
- * and must not let them touch anything else. Identity is a cookie, so these
- * calls need a jar; the plain `anon` helper is cookieless on purpose.
+ * An upload link still must not write outside its own subtree. Signed in, so
+ * the 401 does not mask the check being tested.
  */
-{
-  const jar = (name) => {
-    let cookies = ''
-    return async (path, opts = {}) => {
-      const res = await fetch(BASE + path, {
-        redirect: 'manual',
-        ...opts,
-        headers: {
-          'content-type': 'application/json',
-          ...(cookies ? { cookie: cookies } : {}),
-          ...(opts.headers || {}),
-        },
-      })
-      const set = res.headers.getSetCookie?.() ?? []
-      for (const c of set) {
-        const pair = c.split(';')[0]
-        const key = pair.split('=')[0]
-        const kept = cookies
-          .split('; ')
-          .filter((x) => x && x.split('=')[0] !== key)
-          .concat(pair)
-        cookies = kept.join('; ')
-      }
-      let body = null
-      if ((res.headers.get('content-type') || '').includes('json'))
-        body = await res.json().catch(() => null)
-      return { status: res.status, body, name }
-    }
-  }
-
-  const alice = jar('alice')
-  const bob = jar('bob')
-
-  let v = await alice(`/api/share/${uploadToken}/uploads`, {
-    method: 'POST',
-    body: JSON.stringify({
-      folderId: shareChild.id,
-      name: 'alice.png',
-      sizeBytes: png.length,
-      mimeType: 'image/png',
-    }),
-  })
-  const aliceFile = v.body?.fileId
-  check('a visitor can upload through the link', v.status === 200, `HTTP ${v.status}`)
-  await markReady(aliceFile, png.length)
-
-  v = await alice(`/api/share/${uploadToken}/folders/${shareChild.id}`)
-  const seen = v.body?.files?.find((f) => f.id === aliceFile)
-  check('the uploader sees their own file as theirs', seen?.mine === true, `mine=${seen?.mine}`)
-  check('and the visitor hash never reaches the client', seen?.visitor_hash === undefined, 'hidden')
-
-  v = await bob(`/api/share/${uploadToken}/folders/${shareChild.id}`)
-  const bobSees = v.body?.files?.find((f) => f.id === aliceFile)
-  check(
-    'another visitor does not see it as theirs',
-    bobSees?.mine === false,
-    `mine=${bobSees?.mine}`,
-  )
-
-  v = await bob(`/api/share/${uploadToken}/files/${aliceFile}`, { method: 'DELETE' })
-  check('another visitor cannot delete it', v.status === 403, `HTTP ${v.status}`)
-
-  v = await alice(`/api/share/${uploadToken}/folders`, {
-    method: 'POST',
-    body: JSON.stringify({ parentId: shareChild.id, name: 'Alice uploads' }),
-  })
-  const aliceFolder = v.body?.id
-  check('a visitor can create a folder', v.status === 200 && !!aliceFolder, `HTTP ${v.status}`)
-
-  v = await bob(`/api/share/${uploadToken}/folders/${aliceFolder}`, { method: 'DELETE' })
-  check('another visitor cannot delete that folder', v.status === 403, `HTTP ${v.status}`)
-
-  v = await alice(`/api/share/${uploadToken}/folders/${shareChild.id}`, { method: 'DELETE' })
-  check(
-    'nobody can delete the shared folder itself',
-    v.status === 403,
-    `HTTP ${v.status} — 200 would let a visitor delete what was shared with them`,
-  )
-
-  v = await alice(`/api/share/${uploadToken}/files/${aliceFile}`, { method: 'DELETE' })
-  check('the uploader can delete their own file', v.status === 200, `HTTP ${v.status}`)
-
-  v = await alice(`/api/share/${uploadToken}/folders/${shareChild.id}`)
-  check('and it leaves the listing', !v.body?.files?.some((f) => f.id === aliceFile), 'gone')
-
-  v = await alice(`/api/share/${uploadToken}/folders/${aliceFolder}`, { method: 'DELETE' })
-  check('the creator can delete their own empty folder', v.status === 200, `HTTP ${v.status}`)
-
-  // A read-only link grants none of this.
-  v = await alice(`/api/share/${readToken}/folders`, {
-    method: 'POST',
-    body: JSON.stringify({ parentId: shareFolder.id, name: 'nope' }),
-  })
-  check(
-    'a read-only link cannot create folders',
-    v.status === 404 || v.status === 403,
-    `HTTP ${v.status}`,
-  )
-}
-
-// An upload link still must not write outside its own subtree.
-a = await anon(`/api/share/${uploadToken}/uploads`, {
+r = await api(`/api/share/${uploadToken}/uploads`, {
   method: 'POST',
   body: JSON.stringify({
     folderId: rootId,
@@ -1245,7 +1186,7 @@ a = await anon(`/api/share/${uploadToken}/uploads`, {
     mimeType: 'image/png',
   }),
 })
-check('upload link cannot write outside its subtree', a.status === 404, `HTTP ${a.status}`)
+check('upload link cannot write outside its subtree', r.status === 404, `HTTP ${r.status}`)
 
 // Password gate
 r = await api(`/api/folders/${photosId}/shares`, {
@@ -1783,8 +1724,12 @@ const friendSsr = createServerClient(env.SUPABASE_URL, env.SUPABASE_KEY, {
 await friendSsr.auth.signInWithPassword({ email: FRIEND, password: FRIEND_PW })
 const friendCookie = [...friendJar].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ')
 
-const asFriend = async (path) => {
-  const res = await fetch(BASE + path, { headers: { cookie: friendCookie } })
+const asFriend = async (path, opts = {}) => {
+  const res = await fetch(BASE + path, {
+    redirect: 'manual',
+    ...opts,
+    headers: { cookie: friendCookie, 'content-type': 'application/json', ...(opts.headers || {}) },
+  })
   return { status: res.status, body: await res.json().catch(() => null) }
 }
 
@@ -1861,6 +1806,123 @@ check(
 
 f = await asFriend(`/api/folders/${photosId}/details`)
 check('recipient cannot view details of an unshared folder', f.status === 404, `HTTP ${f.status}`)
+
+/*
+ * Who owns a file uploaded through someone else's link.
+ *
+ * This is the bug the whole "sign in to upload" rule exists for: uploads used
+ * to be attributed to whoever created the link, so the folder's owner opened
+ * File details on a file a friend had just added and was told they owned it.
+ */
+{
+  const upload = await asFriend(`/api/share/${uploadToken}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({
+      folderId: shareChild.id,
+      name: 'from-friend.png',
+      sizeBytes: png.length,
+      mimeType: 'image/png',
+    }),
+  })
+  check(
+    'a signed-in visitor can upload through an upload link',
+    upload.status === 200 && !!upload.body?.fileId,
+    `HTTP ${upload.status} ${upload.body?.message ?? ''}`,
+  )
+
+  const friendFile = upload.body?.fileId
+  await markReady(friendFile, png.length)
+
+  // The exact panel that lied. The owner is the uploader, not the link's maker.
+  const details = await api(`/api/files/${friendFile}/details`)
+  check(
+    'the file is owned by whoever uploaded it',
+    details.body?.owner?.email === FRIEND,
+    `${details.body?.owner?.email} — the link belongs to ${EMAIL}`,
+  )
+
+  // And the quota follows ownership, since the used_bytes trigger keys on it.
+  const usage = await sql.query('select used_bytes from public.profiles where email = $1', [FRIEND])
+  check(
+    "and it counts against the uploader's quota",
+    Number(usage.rows[0]?.used_bytes ?? 0) >= png.length,
+    `${usage.rows[0]?.used_bytes} bytes`,
+  )
+
+  let v = await asFriend(`/api/share/${uploadToken}/folders/${shareChild.id}`)
+  const theirs = v.body?.files?.find((f) => f.id === friendFile)
+  check('the uploader sees it as theirs', theirs?.mine === true, `mine=${theirs?.mine}`)
+  check(
+    'and the visitor hash never reaches the client',
+    theirs?.visitor_hash === undefined,
+    'hidden',
+  )
+
+  v = await api(`/api/share/${uploadToken}/folders/${shareChild.id}`)
+  const asOwner = v.body?.files?.find((f) => f.id === friendFile)
+  check('the link owner is not told it is theirs', asOwner?.mine === false, `mine=${asOwner?.mine}`)
+
+  /*
+   * Through the *share* route nobody but the uploader can remove it — the
+   * folder's owner deletes from their own drive instead, which is a different
+   * endpoint with different reasoning.
+   */
+  v = await api(`/api/share/${uploadToken}/files/${friendFile}`, { method: 'DELETE' })
+  check('the link owner cannot delete it through the link', v.status === 403, `HTTP ${v.status}`)
+
+  v = await asFriend(`/api/share/${uploadToken}/folders`, {
+    method: 'POST',
+    body: JSON.stringify({ parentId: shareChild.id, name: 'Friend uploads' }),
+  })
+  const friendFolder = v.body?.id
+  check(
+    'a signed-in visitor can create a folder',
+    v.status === 200 && !!friendFolder,
+    `HTTP ${v.status}`,
+  )
+
+  v = await asFriend(`/api/share/${uploadToken}/folders/${shareChild.id}`, { method: 'DELETE' })
+  check(
+    'nobody can delete the shared folder itself',
+    v.status === 403,
+    `HTTP ${v.status} — 200 would let a visitor delete what was shared with them`,
+  )
+
+  v = await asFriend(`/api/share/${uploadToken}/files/${friendFile}`, { method: 'DELETE' })
+  check('the uploader can delete their own file', v.status === 200, `HTTP ${v.status}`)
+
+  v = await asFriend(`/api/share/${uploadToken}/folders/${shareChild.id}`)
+  check('and it leaves the listing', !v.body?.files?.some((f) => f.id === friendFile), 'gone')
+
+  v = await asFriend(`/api/share/${uploadToken}/folders/${friendFolder}`, { method: 'DELETE' })
+  check('the creator can delete their own empty folder', v.status === 200, `HTTP ${v.status}`)
+
+  /*
+   * A read-only link grants none of this, session or not. A fresh link: the
+   * earlier read token was revoked further up, so reusing it would have passed
+   * for the wrong reason.
+   */
+  const fresh = await api(`/api/folders/${shareFolder.id}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({ audience: 'public', permission: 'read' }),
+  })
+  v = await asFriend(`/api/share/${fresh.body?.token}/folders`, {
+    method: 'POST',
+    body: JSON.stringify({ parentId: shareFolder.id, name: 'nope' }),
+  })
+  check('a read-only link cannot create folders', v.status === 403, `HTTP ${v.status}`)
+
+  v = await asFriend(`/api/share/${fresh.body?.token}/uploads`, {
+    method: 'POST',
+    body: JSON.stringify({
+      folderId: shareFolder.id,
+      name: 'nope.png',
+      sizeBytes: 10,
+      mimeType: 'image/png',
+    }),
+  })
+  check('nor accept an upload', v.status === 403, `HTTP ${v.status}`)
+}
 
 // ── an admin browsing someone else's drive ──────────────────────────────────
 /*

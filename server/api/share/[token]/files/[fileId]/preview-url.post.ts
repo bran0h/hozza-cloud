@@ -13,6 +13,9 @@ export default defineEventHandler(async (event) => {
 
   const share = await resolveShare(event, token)
   requireUploadShare(share)
+  // The other half of an upload, so it carries the same requirement: writing
+  // through a link needs an account.
+  await requireUser(event)
   await assertFileInShare(event, share, fileId)
 
   const uploadUrl = await presignPut({

@@ -20,34 +20,34 @@ export default defineEventHandler(async (event) => {
   const db = adminDb(event)
   const { data: folder } = await db
     .from('folders')
-    .select('id, name, visitor_hash')
+    .select('id, name, visitor_hash, owner_id')
     .eq('id', folderId)
     .is('deleted_at', null)
     .single()
 
-  if (!folder || !isOwnedByVisitor(event, folder)) {
+  if (!folder || !(await isOwnedByVisitor(event, folder))) {
     throw createError({ statusCode: 403, message: 'You can only remove folders you created' })
   }
 
-  const mine = visitorHash(event)
-
   // The whole subtree, since deleting a folder takes its contents with it.
-  const [{ data: descendants }, { data: files }] = await Promise.all([
-    db.from('folders').select('id, visitor_hash').contains('ancestor_ids', [folderId]),
-    db.from('files').select('id, visitor_hash').eq('folder_id', folderId).is('deleted_at', null),
-  ])
+  const { data: descendants } = await db
+    .from('folders')
+    .select('id, visitor_hash, owner_id')
+    .contains('ancestor_ids', [folderId])
 
   const folderIds = [folderId, ...(descendants ?? []).map((f: any) => f.id)]
 
   const { data: nestedFiles } = await db
     .from('files')
-    .select('id, visitor_hash')
+    .select('id, visitor_hash, owner_id')
     .in('folder_id', folderIds)
     .is('deleted_at', null)
 
-  const strangers = [...(descendants ?? []), ...(files ?? []), ...(nestedFiles ?? [])].filter(
-    (row: any) => row.visitor_hash !== mine,
-  )
+  // Same test as the folder itself: yours by ownership, or by the cookie for
+  // rows that predate uploads needing an account.
+  const rows = [...(descendants ?? []), ...(nestedFiles ?? [])]
+  const owned = await Promise.all(rows.map((row: any) => isOwnedByVisitor(event, row)))
+  const strangers = rows.filter((_, i) => !owned[i])
 
   if (strangers.length) {
     throw createError({

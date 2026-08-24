@@ -10,7 +10,11 @@ import { describe, expect, it } from 'vitest'
  * action to the header, it looks fine on a laptop, and on a phone it is simply
  * unreachable — no error, no warning, just a feature nobody can find.
  */
-const layout = readFileSync(resolve(__dirname, '../../app/layouts/default.vue'), 'utf8')
+const read = (rel: string) => readFileSync(resolve(__dirname, '../..', rel), 'utf8')
+
+const layout = read('app/layouts/default.vue')
+const drawer = read('app/components/AppNavDrawer.vue')
+const share = read('app/pages/s/[token]/[[id]].vue')
 
 /** Tooltip text is the header's label for each icon-only action. */
 const headerActions = [...layout.matchAll(/aria-label="([^"]+)"/g)]
@@ -23,13 +27,52 @@ describe('mobile navigation', () => {
   })
 
   it('opens a drawer from a hamburger below the breakpoint', () => {
-    expect(layout).toContain('<NDrawer')
-    expect(layout).toMatch(/aria-label="Menu"/)
+    expect(layout).toContain('<AppMenuButton')
+    expect(layout).toContain('<AppNavDrawer')
     // The hamburger only on small screens, the icon row only on large — and
     // both toggles on plain wrappers, since `hidden` on a naive-ui root loses
     // to its own unlayered `display` rule and hides nothing.
-    expect(layout).toMatch(/<div class="hidden max-\[720px\]:block">/)
-    expect(layout).toMatch(/<div class="min-w-0 max-\[720px\]:hidden">/)
+    expect(read('app/components/AppMenuButton.vue')).toMatch(
+      /<div class="hidden max-\[720px\]:block">/,
+    )
+    expect(layout).toMatch(/max-\[720px\]:hidden/)
+  })
+
+  it('keeps the theme toggle out of the mobile header', () => {
+    /*
+     * It sat next to the hamburger while also appearing inside the drawer, so a
+     * phone showed the same control twice. The hamburger renders for anonymous
+     * visitors too — they have no account actions, but they still need
+     * somewhere to change the theme.
+     */
+    for (const [name, src] of [
+      ['layout', layout],
+      ['share', share],
+    ] as const) {
+      const toggle = src.indexOf('<ThemeToggle />')
+      expect(toggle, `${name} has no theme toggle`).toBeGreaterThan(-1)
+      // The nearest wrapper above it must be the desktop-only one.
+      const before = src.slice(0, toggle)
+      expect(
+        before.lastIndexOf('max-[720px]:hidden'),
+        `${name} shows it on mobile`,
+      ).toBeGreaterThan(before.lastIndexOf('<AppMenuButton'))
+    }
+  })
+
+  it('uses icons for the share view account actions, like the app header', () => {
+    // They were text buttons in a row of icons.
+    const actions = share.slice(share.indexOf('<AppHeader'), share.indexOf('</AppHeader>'))
+    expect(actions).toMatch(/aria-label="My drive"/)
+    expect(actions).toMatch(/aria-label="Sign out"/)
+    expect(actions).not.toMatch(/> My drive </)
+  })
+
+  it('gives the share view the same drawer, not its own', () => {
+    // It had no hamburger at all: on a phone the account actions crowded the
+    // header row, and there was nowhere else for them to go.
+    expect(share).toContain('<AppMenuButton')
+    expect(share).toContain('<AppNavDrawer')
   })
 
   it('offers every header action in the drawer as well', () => {
@@ -41,8 +84,8 @@ describe('mobile navigation', () => {
   it('aligns the drawer items with plain buttons', () => {
     // justify-start / justify-end on an NButton loses to its own
     // `justify-content: center`, so every item sat centred.
-    expect(layout).toContain('drawer-item')
-    expect(layout).toMatch(/\.drawer-item\s*\{[^}]*text-align:\s*right/s)
+    expect(drawer).toContain('drawer-item')
+    expect(drawer).toMatch(/\.drawer-item\s*\{[^}]*text-align:\s*right/s)
   })
 
   it('never lets a long email reach the close button', () => {
@@ -52,16 +95,15 @@ describe('mobile navigation', () => {
      * pushed it off screen — so the header is a short fixed word and the
      * address lives in the body, with the full width to truncate into.
      */
-    expect(layout).toMatch(/<template #header> Menu <\/template>/)
-    const body = layout.slice(layout.indexOf('<template #header>'))
-    expect(body).toMatch(/whitespace-nowrap[\s\S]{0,80}:title="user\.email"/)
+    expect(drawer).toMatch(/<template #header> Menu <\/template>/)
+    const body = drawer.slice(drawer.indexOf('<template #header>'))
+    expect(body).toMatch(/whitespace-nowrap[\s\S]{0,80}:title="email"/)
     expect(body).toMatch(/text-ellipsis/)
   })
 
   it('closes the drawer when an action runs', () => {
     // Otherwise the drawer stays open over the page it just navigated to.
-    expect(layout).toContain('fromMenu')
-    expect(layout).toMatch(/menuOpen\.value = false/)
+    expect(drawer).toMatch(/show\.value = false/)
   })
 })
 

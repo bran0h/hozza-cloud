@@ -16,11 +16,11 @@ export default defineEventHandler(async (event) => {
 
   const { data: row } = await adminDb(event)
     .from('files')
-    .select('visitor_hash')
+    .select('visitor_hash, owner_id')
     .eq('id', fileId)
     .single()
 
-  if (!isOwnedByVisitor(event, row ?? {})) {
+  if (!(await isOwnedByVisitor(event, row ?? {}))) {
     // 403 rather than 404: they can see the file in the listing, so pretending
     // it does not exist would only be confusing.
     throw createError({ statusCode: 403, message: 'You can only remove files you added' })

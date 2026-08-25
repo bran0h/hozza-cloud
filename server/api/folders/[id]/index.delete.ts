@@ -27,12 +27,21 @@ export default defineEventHandler(async (event) => {
 
   const now = new Date().toISOString()
 
-  const { data: subtree } = await db
-    .from('folders')
-    .select('id')
-    .contains('ancestor_ids', [folderId])
-    .is('deleted_at', null)
-  const ids = [folderId, ...(subtree ?? []).map((r: any) => r.id)]
+  /*
+   * Paged: an unbounded select stops at PostgREST's row cap and reports success,
+   * so a subtree wider than that would leave descendants unstamped — visible in
+   * a listing whose parent is in the trash, and never collected by the purge.
+   */
+  const subtree = await pageThrough<{ id: string }>((from, to) =>
+    db
+      .from('folders')
+      .select('id')
+      .contains('ancestor_ids', [folderId])
+      .is('deleted_at', null)
+      .order('id')
+      .range(from, to),
+  )
+  const ids = [folderId, ...subtree.map((r) => r.id)]
 
   await db.from('files').update({ deleted_at: now }).in('folder_id', ids).is('deleted_at', null)
   const { error } = await db.from('folders').update({ deleted_at: now }).in('id', ids)

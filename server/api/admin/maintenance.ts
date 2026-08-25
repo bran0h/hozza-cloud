@@ -2,7 +2,14 @@ import { z } from 'zod'
 
 const Body = z.object({
   task: z
-    .enum(['purge-trash', 'sweep-uploads', 'backfill-previews', 'backfill-dates', 'both'])
+    .enum([
+      'purge-requested',
+      'purge-trash',
+      'sweep-uploads',
+      'backfill-previews',
+      'backfill-dates',
+      'both',
+    ])
     .default('both'),
   dryRun: z.boolean().default(false),
 })
@@ -16,17 +23,8 @@ const Body = z.object({
  * process has no other way to run a cron.
  */
 export default defineEventHandler(async (event) => {
-  /*
-   * Answers GET as well as POST because Vercel Cron only sends GET, and reads
-   * Vercel's own CRON_SECRET as well as ours so the same deployment works
-   * whether it is scheduled by the platform or by something external.
-   */
-  const config = useRuntimeConfig()
-  const secrets = [config.cronSecret, process.env.CRON_SECRET].filter(Boolean)
-  const provided = getHeader(event, 'authorization')?.replace(/^Bearer\s+/i, '')
-
-  const viaCron = Boolean(provided) && secrets.includes(provided!)
-  if (!viaCron) await requireAdmin(event)
+  // Answers GET as well as POST because Vercel Cron only sends GET.
+  const viaCron = await requireCronOrAdmin(event)
 
   const body =
     getMethod(event) === 'GET'
@@ -36,12 +34,24 @@ export default defineEventHandler(async (event) => {
         })
       : await parseBody(event, Body)
   const run = {
+    purgeRequested: null as any,
     purgeTrash: null as any,
     sweepUploads: null as any,
     previews: null as any,
     dates: null as any,
   }
 
+  /*
+   * Only when asked for by name, never as part of `both`.
+   *
+   * The queue of deletions people requested has its own schedule — every few
+   * minutes, at /api/cron/purge-queue — because somebody is waiting on it. Doing
+   * it here as well would mean the nightly run competing with that one for the
+   * same rows to no purpose. This stays as a way to force it by hand.
+   */
+  if (body.task === 'purge-requested') {
+    run.purgeRequested = await purgeRequested(event, { dryRun: body.dryRun })
+  }
   if (body.task === 'purge-trash' || body.task === 'both') {
     run.purgeTrash = await purgeTrash(event, { dryRun: body.dryRun })
   }
@@ -65,6 +75,7 @@ export default defineEventHandler(async (event) => {
     await audit(event, 'maintenance.run', 'system', undefined, {
       task: body.task,
       viaCron,
+      requested: run.purgeRequested?.removed ?? 0,
       purged: run.purgeTrash?.removed ?? 0,
       swept: run.sweepUploads?.removed ?? 0,
       recovered: run.sweepUploads?.recovered ?? 0,

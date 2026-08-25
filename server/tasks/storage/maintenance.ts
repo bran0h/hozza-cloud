@@ -6,6 +6,11 @@ import { purgeTrash, sweepPendingUploads } from '../../utils/maintenance'
  * Without it, soft delete means every deletion is permanent storage cost: the
  * row is hidden, the R2 object stays, and the owner's quota is never given
  * back. Abandoned uploads leave reserved rows behind in the same way.
+ *
+ * Housekeeping only — work nobody is sitting and waiting for. Deletions someone
+ * asked for outright are drained by `/api/cron/purge-queue` every few minutes
+ * instead: once a day would mean a trash emptied in the morning still costing
+ * money at midnight.
  */
 export default defineTask({
   meta: {

@@ -22,6 +22,14 @@ export default defineEventHandler(async (event) => {
 
   const db = adminDb(event)
   const skipped: Array<{ id: string; reason: string }> = []
+
+  /*
+   * Every lookup below also requires `purge_requested_at is null`.
+   *
+   * A row already queued for permanent deletion is not restorable: the drain
+   * removes its R2 objects before the row, so restoring one would put an empty
+   * file back in the drive.
+   */
   const foldersToRestore = new Set<string>()
 
   // Folders the caller asked for, plus everything beneath them.
@@ -32,10 +40,13 @@ export default defineEventHandler(async (event) => {
       .eq('owner_id', user.id)
       .in('id', body.folderIds)
       .not('deleted_at', 'is', null)
+      .is('purge_requested_at', null)
 
     const ids = (owned ?? []).map((f) => f.id)
     for (const id of body.folderIds) {
-      if (!ids.includes(id)) skipped.push({ id, reason: 'not yours, or not in the trash' })
+      if (!ids.includes(id)) {
+        skipped.push({ id, reason: 'not yours, not in the trash, or already being deleted' })
+      }
     }
     ids.forEach((id) => foldersToRestore.add(id))
 
@@ -45,6 +56,7 @@ export default defineEventHandler(async (event) => {
         .select('id')
         .overlaps('ancestor_ids', ids)
         .not('deleted_at', 'is', null)
+        .is('purge_requested_at', null)
       ;(descendants ?? []).forEach((d) => foldersToRestore.add(d.id))
     }
   }
@@ -58,15 +70,22 @@ export default defineEventHandler(async (event) => {
       .eq('owner_id', user.id)
       .in('id', body.fileIds)
       .not('deleted_at', 'is', null)
+      .is('purge_requested_at', null)
 
     fileIds = (files ?? []).map((f) => f.id)
     for (const id of body.fileIds) {
-      if (!fileIds.includes(id)) skipped.push({ id, reason: 'not yours, or not in the trash' })
+      if (!fileIds.includes(id)) {
+        skipped.push({ id, reason: 'not yours, not in the trash, or already being deleted' })
+      }
     }
 
     const parents = [...new Set((files ?? []).map((f) => f.folder_id))]
     if (parents.length) {
-      const { data: chain } = await db.from('folders').select('id, ancestor_ids').in('id', parents)
+      const { data: chain } = await db
+        .from('folders')
+        .select('id, ancestor_ids')
+        .in('id', parents)
+        .is('purge_requested_at', null)
       for (const f of chain ?? []) {
         foldersToRestore.add(f.id)
         ;(f.ancestor_ids ?? []).forEach((a: string) => foldersToRestore.add(a))

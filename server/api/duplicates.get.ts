@@ -13,16 +13,38 @@ export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const db = adminDb(event)
 
-  const { data: files, error } = await db
-    .from('files')
-    .select('id, name, extension, mime_type, size_bytes, checksum, folder_id, created_at')
-    .eq('owner_id', user.id)
-    .eq('status', 'ready')
-    .is('deleted_at', null)
-    .not('checksum', 'is', null)
-    .order('created_at')
-
-  if (error) throw createError({ statusCode: 500, message: error.message })
+  /*
+   * Paged, because an unbounded select stops at PostgREST's `db-max-rows` and
+   * says nothing about it. Reading oldest-first meant that once the drive passed
+   * a thousand files every newer upload was outside the window, so a fresh pair
+   * of identical videos could never be found — the tool looked like it had
+   * broken when it had simply stopped seeing anything recent.
+   *
+   * `id` breaks ties on `created_at`: two files uploaded in the same
+   * millisecond are common in a folder upload, and rows that swap places
+   * between pages are rows read twice or missed entirely.
+   */
+  const files = await pageThrough<{
+    id: string
+    name: string
+    extension: string | null
+    mime_type: string
+    size_bytes: number | string
+    checksum: string
+    folder_id: string
+    created_at: string
+  }>((from, to) =>
+    db
+      .from('files')
+      .select('id, name, extension, mime_type, size_bytes, checksum, folder_id, created_at')
+      .eq('owner_id', user.id)
+      .eq('status', 'ready')
+      .is('deleted_at', null)
+      .not('checksum', 'is', null)
+      .order('created_at')
+      .order('id')
+      .range(from, to),
+  )
 
   /*
    * Grouped on checksum *and* size.
@@ -32,7 +54,7 @@ export default defineEventHandler(async (event) => {
    * principle collide. Size makes that vanishingly unlikely, and costs nothing.
    */
   const groups = new Map<string, typeof files>()
-  for (const file of files ?? []) {
+  for (const file of files) {
     const key = `${file.checksum}:${file.size_bytes}`
     const bucket = groups.get(key) ?? []
     bucket.push(file)

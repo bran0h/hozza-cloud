@@ -14,13 +14,15 @@ export default defineEventHandler(async (event) => {
 
   const [
     { data: profile },
+    usage,
     { data: root },
     { data: recent },
     shared,
     { count: trashedFiles },
     { count: trashedFolders },
   ] = await Promise.all([
-    db.from('profiles').select('role, quota_bytes, used_bytes').eq('id', user.id).maybeSingle(),
+    db.from('profiles').select('role').eq('id', user.id).maybeSingle(),
+    usageFor(event, user.id),
     db
       .from('folders')
       .select('id')
@@ -46,16 +48,25 @@ export default defineEventHandler(async (event) => {
       .order('updated_at', { ascending: false })
       .limit(12),
     listSharedWithMe(event, user, rls),
+    /*
+     * What is actually in the trash — not what is queued for permanent deletion.
+     *
+     * The trash tile is the other place a deferred delete would show through: a
+     * trash somebody emptied a minute ago should read as empty, whether or not
+     * the drain has caught up.
+     */
     db
       .from('files')
       .select('id', { count: 'exact', head: true })
       .eq('owner_id', user.id)
-      .not('deleted_at', 'is', null),
+      .not('deleted_at', 'is', null)
+      .is('purge_requested_at', null),
     db
       .from('folders')
       .select('id', { count: 'exact', head: true })
       .eq('owner_id', user.id)
-      .not('deleted_at', 'is', null),
+      .not('deleted_at', 'is', null)
+      .is('purge_requested_at', null),
   ])
 
   /*
@@ -74,16 +85,24 @@ export default defineEventHandler(async (event) => {
    * separately because the dashboard's whole purpose is one round trip — and a
    * count is all a tile needs.
    */
-  const { data: checksums } = await db
-    .from('files')
-    .select('checksum, size_bytes')
-    .eq('owner_id', user.id)
-    .eq('status', 'ready')
-    .is('deleted_at', null)
-    .not('checksum', 'is', null)
+  const checksums = await pageThrough<{ checksum: string; size_bytes: number | string }>(
+    // Paged for the same reason the duplicates page is: an unbounded select
+    // stops at PostgREST's row cap without saying so, and the tile would have
+    // quietly reported the count for the oldest thousand files only.
+    (from, to) =>
+      db
+        .from('files')
+        .select('checksum, size_bytes')
+        .eq('owner_id', user.id)
+        .eq('status', 'ready')
+        .is('deleted_at', null)
+        .not('checksum', 'is', null)
+        .order('id')
+        .range(from, to),
+  )
 
   const seen = new Map<string, number>()
-  for (const f of checksums ?? []) {
+  for (const f of checksums) {
     const key = `${f.checksum}:${f.size_bytes}`
     seen.set(key, (seen.get(key) ?? 0) + 1)
   }
@@ -91,10 +110,9 @@ export default defineEventHandler(async (event) => {
 
   return {
     duplicateSets,
-    storage: {
-      usedBytes: Number(profile?.used_bytes ?? 0),
-      quotaBytes: Number(profile?.quota_bytes ?? 0),
-    },
+    // Not `profile.used_bytes`: queued deletions have already been taken off, so
+    // an emptied trash reads as emptied here too.
+    storage: { usedBytes: usage.usedBytes, quotaBytes: usage.quotaBytes },
     // Null for an account with no drive of its own — every non-admin (§5.5).
     driveRootId: root?.id ?? null,
     isAdmin: profile?.role === 'admin',

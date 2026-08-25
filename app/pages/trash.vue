@@ -29,6 +29,8 @@ interface TrashItem {
 
 const { data, pending, refresh } = useFetch<{
   retentionDays: number
+  /** Queued for permanent deletion and no longer listed. */
+  pendingPurge: number
   folders: TrashItem[]
   files: TrashItem[]
 }>('/api/trash', { lazy: true, server: false })
@@ -39,7 +41,24 @@ const selectedFolders = ref<Set<string>>(new Set())
 const selectedFiles = ref<Set<string>>(new Set())
 const busy = ref(false)
 
+/**
+ * Rows the server has accepted for deletion but not finished removing.
+ *
+ * Never rendered. Everything a person can see already treats these as gone — the
+ * listing hides them, the trash count skips them, their bytes are off the storage
+ * meter — because a delete that reports itself as "in progress for the next few
+ * hours" is a worse experience than one that is simply slow behind the scenes.
+ *
+ * It exists only to decide whether this page should help the queue along. The
+ * work itself belongs to the database and the daily cron: closing the tab, or
+ * shutting the machine down, does not abandon any of it.
+ */
+const pendingPurge = computed(() => data.value?.pendingPurge ?? 0)
+
 const selectedCount = computed(() => selectedFolders.value.size + selectedFiles.value.size)
+
+/** Set while a drain request is in flight, to keep two from overlapping. */
+const draining = ref(false)
 
 // Takes a kind rather than the ref itself: Vue unwraps refs in templates, so a
 // ref passed from there arrives as a plain Set with nothing to assign back to.
@@ -139,38 +158,105 @@ function confirmPurge(all = false) {
     : selectedCount.value
   if (!n) return
 
-  /*
-   * `d.loading` as well as the page's own `busy`: the flag reaches the toolbar
-   * buttons, but naive-ui leaves the dialog's own button enabled while it awaits
-   * the handler — so this one could still be clicked repeatedly.
-   */
-  const d = dialog.error({
+  dialog.error({
     title: all ? 'Empty the trash?' : 'Delete permanently?',
     content: `${n} item${n === 1 ? '' : 's'} will be deleted for good, along with the stored files. This cannot be undone.`,
     positiveText: 'Delete permanently',
     negativeText: 'Cancel',
-    onPositiveClick: async () => {
-      busy.value = true
-      d.loading = true
-      try {
-        await $fetch('/api/trash/purge', {
-          method: 'POST',
-          body: all
-            ? { all: true }
-            : { folderIds: [...selectedFolders.value], fileIds: [...selectedFiles.value] },
-        })
-        clearSelection()
-        await refresh()
-        message.success('Deleted')
-      } catch (e: any) {
-        message.error(e?.data?.message ?? 'Could not delete')
-      } finally {
-        busy.value = false
-        d.loading = false
-      }
+    onPositiveClick: () => {
+      void requestPurge(all)
     },
   })
 }
+
+/**
+ * Asks the server to delete these for good, and does not wait for it to finish.
+ *
+ * One short request: it records the request against the rows and starts on them.
+ * What it does not get through stays recorded, and is finished by the next drain
+ * from this page or by the nightly task.
+ *
+ * Both earlier shapes were wrong in the same way — they made the browser
+ * responsible for work that outlives it. Doing it all in one call ran past the
+ * function's 60-second limit and failed over a partly-completed delete; looping
+ * from here made each call short but abandoned the rest the moment the tab was
+ * closed or the machine was shut down.
+ */
+async function requestPurge(all: boolean) {
+  busy.value = true
+  try {
+    const res = await $fetch<{ queued: number; deleted: number; hasMore: boolean }>(
+      '/api/trash/purge',
+      {
+        method: 'POST',
+        body: all
+          ? { all: true }
+          : { folderIds: [...selectedFolders.value], fileIds: [...selectedFiles.value] },
+      },
+    )
+
+    clearSelection()
+    // The rows are already out of the listing on the server's side, queued or
+    // not, so this reflects the delete immediately either way.
+    await refresh()
+
+    message.success('Deleted')
+
+    /*
+     * Nudge the rest along quietly.
+     *
+     * Nothing is said about it and nothing is shown: as far as the person is
+     * concerned the items are gone — they are out of the trash, out of the trash
+     * count, and their bytes are already off the storage meter. This only decides
+     * how soon R2 catches up, and the daily cron finishes whatever it does not.
+     */
+    if (res.hasMore) void keepDraining()
+  } catch (e: any) {
+    message.error(e?.data?.message ?? 'Could not delete')
+  } finally {
+    busy.value = false
+  }
+}
+
+/**
+ * Nudges the queue along while this page is open, so an emptied trash finishes
+ * in seconds rather than at 03:00.
+ *
+ * Entirely optional — every batch it does not get to is still queued, and the
+ * nightly task finishes the job. Leaving the page just means the rest happens
+ * later, not that it stops.
+ */
+async function keepDraining() {
+  if (draining.value) return
+  draining.value = true
+  try {
+    for (let round = 0; round < 200; round++) {
+      const res = await $fetch<{ deleted: number; hasMore: boolean }>('/api/trash/drain', {
+        method: 'POST',
+      })
+      await refresh()
+      if (!res.hasMore) break
+      // A round that deletes nothing while still claiming more would spin; the
+      // task can sort out whatever is stuck.
+      if (!res.deleted) break
+    }
+  } catch {
+    // Nothing is lost by a failed nudge: the queue is in the database.
+  } finally {
+    draining.value = false
+  }
+}
+
+/*
+ * Anything left queued when the page loads is picked up here.
+ *
+ * Someone who emptied a large trash and closed the tab comes back to a trash
+ * that is already empty and a queue still draining — this makes their visit
+ * finish it, rather than waiting for the nightly task.
+ */
+watch(pendingPurge, (n) => {
+  if (n > 0) void keepDraining()
+})
 </script>
 
 <template>

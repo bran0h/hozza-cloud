@@ -1,13 +1,8 @@
 import { z } from 'zod'
 
 const Body = z.object({
-  width: z.number().int().positive().max(100_000).nullish(),
-  height: z.number().int().positive().max(100_000).nullish(),
-  durationSeconds: z.number().nonnegative().max(86_400).nullish(),
+  ...mediaMetadata,
   checksum: z.string().trim().max(128).nullish(),
-  /** When the photograph was taken, read from its EXIF by the client. */
-  takenAt: z.string().datetime().nullish(),
-  hasPreview: z.boolean().default(false),
 })
 
 /**

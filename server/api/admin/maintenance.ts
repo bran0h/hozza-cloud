@@ -67,6 +67,7 @@ export default defineEventHandler(async (event) => {
       viaCron,
       purged: run.purgeTrash?.removed ?? 0,
       swept: run.sweepUploads?.removed ?? 0,
+      recovered: run.sweepUploads?.recovered ?? 0,
       previews: run.previews?.removed ?? 0,
       dated: run.dates?.removed ?? 0,
     })

@@ -30,6 +30,7 @@ export default defineTask({
       purgedObjects: purged.objectsDeleted,
       bytesReclaimed: purged.bytesReclaimed,
       sweptRows: swept.removed,
+      recoveredRows: swept.recovered,
       errors: [...purged.errors, ...swept.errors],
     }
 

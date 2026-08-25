@@ -11,6 +11,8 @@ export interface MaintenanceResult {
   dryRun: boolean
   /** The batch filled up — run again to continue. */
   hasMore: boolean
+  /** Uploads that had landed after all and were finished off. */
+  recovered: number
 }
 
 /**
@@ -34,6 +36,7 @@ const empty = (dryRun: boolean): MaintenanceResult => ({
   errors: [],
   dryRun,
   hasMore: false,
+  recovered: 0,
 })
 
 /**
@@ -123,12 +126,20 @@ export async function purgeTrash(
 }
 
 /**
- * Clears rows left behind by an upload that never completed.
+ * Resolves rows left behind by an upload that never completed.
  *
  * The presign step reserves a row before any bytes move, so an abandoned upload
  * leaves a `pending` row with nothing behind it. Each is checked against R2
  * rather than assumed dead — a slow client should not have its upload deleted
  * out from under it.
+ *
+ * Two outcomes, because a stuck row does not always mean nothing arrived. The
+ * bytes were in the bucket and only the final `complete` call had failed — a
+ * strict metadata schema rejecting `width: 0` was enough to do it — which left
+ * the file stored, billed, and invisible in every listing forever: this sweep
+ * deleted nothing (the object exists) and nothing else ever looked at it. An
+ * object of exactly the reserved size *is* a finished upload, which is the same
+ * test `complete` applies, so those are promoted rather than abandoned.
  */
 export async function sweepPendingUploads(
   event: H3Event,
@@ -142,7 +153,7 @@ export async function sweepPendingUploads(
 
   const { data: files, error } = await db
     .from('files')
-    .select('id')
+    .select('id, size_bytes')
     .in('status', ['pending', 'failed'])
     .lt('created_at', cutoff)
     .limit(limit)
@@ -157,15 +168,39 @@ export async function sweepPendingUploads(
   if (!result.scanned) return result
 
   const orphans: string[] = []
+  const landed: Array<{ id: string; etag: string | null }> = []
+
   for (const f of files!) {
     const head = await headObject(keyFor.original(f.id))
-    if (!head) orphans.push(f.id)
+    if (!head) {
+      orphans.push(f.id)
+      continue
+    }
+    // A wrong size is neither finished nor obviously abandoned, so it is left
+    // alone rather than deleted on a guess.
+    if (head.size === Number(f.size_bytes)) landed.push({ id: f.id, etag: head.etag ?? null })
   }
 
   if (result.dryRun) {
     result.removed = orphans.length
+    result.recovered = landed.length
     return result
   }
+
+  /*
+   * Status only. The thumbnail and the capture date are left for the backfill
+   * passes that already exist — this one has no business decoding images, and a
+   * file in the listing without a preview beats a file that is not there.
+   */
+  for (const f of landed) {
+    const { error: fixErr } = await db
+      .from('files')
+      .update({ status: 'ready', checksum: f.etag })
+      .eq('id', f.id)
+    if (fixErr) result.errors.push(fixErr.message)
+    else result.recovered++
+  }
+
   if (!orphans.length) return result
 
   // Only the thumbnail can exist for these — the original is absent by

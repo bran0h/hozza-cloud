@@ -1,5 +1,6 @@
 import { readExifDate } from '~~/shared/exifDate'
 import { generateThumbnail } from '~/utils/thumbnail'
+import type { SkippedEntry } from '~/utils/directoryUpload'
 import type { UploadTicket } from '~~/shared/types'
 
 export type UploadState =
@@ -27,16 +28,59 @@ export interface UploadItem {
   uploadId?: string | null
 }
 
+/**
+ * Something that never became an upload at all.
+ *
+ * An item in the queue can explain its own failure; these cannot, because they
+ * were discarded while the folder was being read and no queue entry was ever
+ * made. Keeping them next to the queue is what lets one report answer "why did
+ * 812 files go up when the folder holds 840?".
+ */
+export interface UploadProblem {
+  /** Path on disk where there is one, otherwise the file name. */
+  name: string
+  reason: string
+  stage: 'collect' | 'folder' | 'upload'
+}
+
 const MAX_CONCURRENT = 3
 
 export function useUploader() {
   const items = useState<UploadItem[]>('upload-queue', () => [])
+  const skipped = useState<UploadProblem[]>('upload-skipped', () => [])
   const controllers = new Map<string, XMLHttpRequest>()
 
   const active = computed(() =>
     items.value.filter((i) => i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled'),
   )
   const isUploading = computed(() => active.value.length > 0)
+
+  /**
+   * Everything that did not end up stored, in one list: files discarded while
+   * reading the folder, and queued files whose upload failed.
+   */
+  const problems = computed<UploadProblem[]>(() => [
+    ...skipped.value,
+    ...items.value
+      .filter((i) => i.state === 'error')
+      .map((i) => ({
+        name: i.file.name,
+        reason: i.error ?? 'Upload failed',
+        stage: 'upload' as const,
+      })),
+  ])
+
+  /** Records items a folder read threw away, so the report can name them. */
+  function reportSkipped(entries: SkippedEntry[], stage: UploadProblem['stage'] = 'collect') {
+    if (!entries.length) return
+    // Also to the console: the report shows the reason, devtools shows the raw
+    // path and the order things happened in.
+    console.warn(`[upload] ${entries.length} item(s) skipped while reading the folder`, entries)
+    skipped.value = [
+      ...skipped.value,
+      ...entries.map((e) => ({ name: e.path, reason: e.reason, stage })),
+    ]
+  }
 
   /** Every file into the same folder — the plain case. */
   function enqueue(files: File[] | FileList, folderId: string, opts: { shareToken?: string } = {}) {
@@ -176,10 +220,11 @@ export function useUploader() {
       patch(item.id, { state: 'done', progress: 100, row })
     } catch (err: any) {
       if (item.state === 'cancelled') return
-      patch(item.id, {
-        state: 'error',
-        error: err?.data?.message ?? err?.message ?? 'Upload failed',
-      })
+      const reason = err?.data?.message ?? err?.message ?? 'Upload failed'
+      // The report shows the reason; the console keeps the whole error, which is
+      // the only place a status code or a stack survives.
+      console.warn('[upload] failed', item.file.name, reason, err)
+      patch(item.id, { state: 'error', error: reason })
     } finally {
       controllers.delete(item.id)
       void pump()
@@ -313,7 +358,18 @@ export function useUploader() {
     items.value = items.value.filter(
       (i) => i.state !== 'done' && i.state !== 'cancelled' && i.state !== 'error',
     )
+    skipped.value = []
   }
 
-  return { items, active, isUploading, enqueue, enqueueTargeted, cancel, clearFinished }
+  return {
+    items,
+    active,
+    isUploading,
+    problems,
+    reportSkipped,
+    enqueue,
+    enqueueTargeted,
+    cancel,
+    clearFinished,
+  }
 }

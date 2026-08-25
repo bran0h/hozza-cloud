@@ -86,6 +86,20 @@ async function videoThumb(file: File): Promise<ThumbResult> {
     video.currentTime = Math.min(1, (video.duration || 1) * 0.1)
     await once(video, 'seeked')
 
+    /*
+     * Zero means there is no decodable video track — an audio-only `.mov`, or a
+     * codec the browser only pretended to open. `scaleTo` would clamp that to a
+     * 1×1 canvas and the upload would report `width: 0`, which the complete
+     * endpoint used to reject outright: the bytes were in R2 and the row stayed
+     * `pending` forever. No frame is the honest answer.
+     */
+    if (!video.videoWidth || !video.videoHeight) {
+      return {
+        ...EMPTY,
+        durationSeconds: Number.isFinite(video.duration) ? video.duration : null,
+      }
+    }
+
     const { w, h } = scaleTo(video.videoWidth, video.videoHeight)
     const canvas = makeCanvas(w, h)
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D

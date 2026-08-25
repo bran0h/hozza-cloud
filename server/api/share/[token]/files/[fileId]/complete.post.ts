@@ -1,11 +1,6 @@
 import { z } from 'zod'
 
-const Body = z.object({
-  width: z.number().int().positive().max(100_000).nullish(),
-  height: z.number().int().positive().max(100_000).nullish(),
-  durationSeconds: z.number().nonnegative().max(86_400).nullish(),
-  hasPreview: z.boolean().default(false),
-})
+const Body = z.object({ ...mediaMetadata })
 
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, 'token')!

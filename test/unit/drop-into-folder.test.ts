@@ -67,7 +67,7 @@ describe('folders as upload targets', () => {
     expect(drive).toMatch(/@drop-files="onFilesDroppedInto\(\$event, f\.id\)"/)
     const fn = drive.slice(drive.indexOf('async function onFilesDroppedInto('))
     const body = fn.slice(0, fn.indexOf('\n}'))
-    expect(body).toMatch(/startUpload\(entries, targetFolderId\)/)
+    expect(body).toMatch(/startUpload\(collected, targetFolderId\)/)
   })
 
   it('read the drag before yielding', () => {

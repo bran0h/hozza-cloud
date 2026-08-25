@@ -22,10 +22,10 @@ import {
 } from '~/composables/useDrivePrefs'
 import type { SelectableItem } from '~/composables/useSelection'
 import {
+  type Collected,
   directoriesIn,
   entriesFromDrop,
   entriesFromInput,
-  type UploadEntry,
 } from '~/utils/directoryUpload'
 import { FOLDER_COLORS, FOLDER_COLOR_KEYS } from '~~/shared/constants'
 import type { FileRow, FolderRow } from '~~/shared/types'
@@ -61,7 +61,7 @@ const { load: loadIcons } = useIcons()
 const { refresh: refreshProfile } = useProfile()
 const { sortKey, sortDir, view, columns, gridClass, gridStyle, toggleDir, setSort } =
   useDrivePrefs()
-const { enqueue, enqueueTargeted, items: uploads } = useUploader()
+const { enqueue, enqueueTargeted, reportSkipped, items: uploads } = useUploader()
 
 // No id in the URL means the caller's own root; the server resolves it so the
 // client never has to know the root's id up front.
@@ -395,6 +395,9 @@ function onFolderPicked(e: Event) {
   input.value = ''
 }
 
+/** The tree endpoint takes 500 paths at a time; a photo library has more. */
+const TREE_BATCH = 500
+
 async function onDrop(e: DragEvent) {
   dragDepth = 0
   dragging.value = false
@@ -417,9 +420,18 @@ async function onDrop(e: DragEvent) {
 /**
  * Recreates any directory structure the entries carry, then queues each file
  * into the folder it belongs in.
+ *
+ * Anything the read discarded goes into the uploader's problem list rather than
+ * a toast that disappears: a folder upload can skip thirty files for six
+ * different reasons, and "30 skipped" on its own is not something you can act
+ * on.
  */
-async function startUpload(entries: UploadEntry[], into?: string) {
-  if (!entries.length || !data.value) return
+async function startUpload({ entries, skipped }: Collected, into?: string) {
+  reportSkipped(skipped)
+  if (!entries.length || !data.value) {
+    if (skipped.length) message.warning('Nothing could be uploaded — see the upload report')
+    return
+  }
   // `into` is a folder that was dropped on; otherwise the one being viewed.
   const target = into ?? data.value.folder.id
   const dirs = directoriesIn(entries)
@@ -431,19 +443,42 @@ async function startUpload(entries: UploadEntry[], into?: string) {
 
   preparing.value = true
   try {
-    // One call for the whole tree — a photo library is hundreds of folders.
-    const map = await $fetch<Record<string, string>>(`/api/folders/${target}/tree`, {
-      method: 'POST',
-      body: { paths: dirs },
-    })
+    /*
+     * One call per 500 folders rather than one per folder — a photo library is
+     * hundreds of directories, and doing it incrementally would be that many
+     * round trips before a byte moves. Batched because the endpoint caps a
+     * single call at 500 paths, and a library over that limit used to fail the
+     * whole upload with a validation error. Sequential and shallowest-first, so
+     * a parent is always created before its children.
+     */
+    const ordered = [...dirs].sort((a, b) => a.split('/').length - b.split('/').length)
+    const map: Record<string, string> = {}
+    for (let i = 0; i < ordered.length; i += TREE_BATCH) {
+      const batch = ordered.slice(i, i + TREE_BATCH)
+      Object.assign(
+        map,
+        await $fetch<Record<string, string>>(`/api/folders/${target}/tree`, {
+          method: 'POST',
+          body: { paths: batch },
+        }),
+      )
+    }
 
-    const targets = entries
-      .map((en) => ({ file: en.file, folderId: en.path ? map[en.path] : target }))
-      .filter((t): t is { file: File; folderId: string } => Boolean(t.folderId))
+    const targets: Array<{ file: File; folderId: string }> = []
+    const unplaced: Array<{ path: string; reason: string }> = []
+    for (const en of entries) {
+      const folderId = en.path ? map[en.path] : target
+      if (folderId) targets.push({ file: en.file, folderId })
+      else
+        unplaced.push({
+          path: `${en.path}/${en.file.name}`,
+          reason: 'Its folder could not be created',
+        })
+    }
 
-    const dropped = entries.length - targets.length
-    if (dropped > 0) {
-      message.warning(`${dropped} file(s) were skipped — their folder could not be created.`)
+    reportSkipped(unplaced, 'folder')
+    if (unplaced.length) {
+      message.warning(`${unplaced.length} file(s) were skipped — see the upload report.`)
     }
 
     enqueueTargeted(targets)
@@ -642,10 +677,10 @@ async function onFilesDroppedInto(e: DragEvent, targetFolderId: string) {
   if (!canWrite.value || !e.dataTransfer) return
 
   // The DataTransfer is neutered once the handler yields, so read it first.
-  const entries = await entriesFromDrop(e.dataTransfer)
-  if (!entries.length) return
+  const collected = await entriesFromDrop(e.dataTransfer)
+  if (!collected.entries.length && !collected.skipped.length) return
 
-  void startUpload(entries, targetFolderId)
+  void startUpload(collected, targetFolderId)
 }
 
 async function onDropInto(e: DragEvent, targetFolderId: string) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCard, NProgress, NText } from 'naive-ui'
 
-const { items, cancel, clearFinished } = useUploader()
+const { items, problems, cancel, clearFinished } = useUploader()
 
 /**
  * A folder upload can be hundreds of files. Rendering all of them turns the
@@ -10,7 +10,9 @@ const { items, cancel, clearFinished } = useUploader()
  */
 const MAX_VISIBLE = 4
 
-const visible = computed(() => items.value.length > 0)
+const visible = computed(() => items.value.length > 0 || problems.value.length > 0)
+
+const showReport = ref(false)
 
 const pendingItems = computed(() =>
   items.value.filter((i) => i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled'),
@@ -43,7 +45,7 @@ const finished = computed(
 
 const title = computed(() => {
   const total = counted.value.length
-  if (!total) return 'Uploads'
+  if (!total) return problems.value.length ? 'Nothing uploaded' : 'Uploads'
   if (remaining.value > 0) return `Uploading ${finished.value} of ${total}`
   return failed.value ? `${finished.value - failed.value} of ${total} uploaded` : 'Uploads finished'
 })
@@ -118,12 +120,32 @@ const LABEL: Record<string, string> = {
           </li>
         </ul>
 
-        <NText v-if="hidden > 0" depth="3" class="mt-2.5 block text-xs">
-          {{ hidden }} more{{ failed ? ` · ${failed} failed` : '' }}
-        </NText>
+        <NText v-if="hidden > 0" depth="3" class="mt-2.5 block text-xs"> {{ hidden }} more </NText>
+
+        <!--
+          The count alone was a dead end: a folder upload skips files for half a
+          dozen different reasons and none of them were written down anywhere.
+        -->
+        <NButton
+          v-if="problems.length"
+          text
+          size="tiny"
+          type="warning"
+          class="mt-2.5"
+          @click="showReport = true"
+        >
+          {{ problems.length }} item{{ problems.length === 1 ? '' : 's' }} not uploaded — why?
+        </NButton>
       </NCard>
     </div>
   </Transition>
+
+  <!--
+    Mounted only while it is open: naive-ui's `useMessage` needs a provider
+    above it, and a modal that is almost never shown should not insist on one
+    for every page that renders the queue.
+  -->
+  <BrowserUploadReportModal v-if="showReport" v-model:show="showReport" :problems="problems" />
 </template>
 
 <style scoped>

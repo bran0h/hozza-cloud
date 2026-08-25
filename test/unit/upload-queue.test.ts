@@ -46,7 +46,9 @@ describe('UploadQueue', () => {
 
   it('reports failures in the summary rather than burying them', () => {
     seed([...Array.from({ length: 8 }, () => 'queued' as State), 'error'])
-    expect(mount(UploadQueue).text()).toContain('1 failed')
+    // Not just a count — the summary opens the report that says why, which is
+    // the only thing that explains a folder arriving smaller than it was.
+    expect(mount(UploadQueue).text()).toContain('1 item not uploaded')
   })
 
   it('reports progress through the batch, not just what is left', () => {

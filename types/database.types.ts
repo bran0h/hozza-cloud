@@ -177,6 +177,7 @@ export type Database = {
           owner_id: string
           preview_status: Database["public"]["Enums"]["preview_status"]
           preview_updated_at: string | null
+          purge_requested_at: string | null
           share_id: string | null
           size_bytes: number
           status: Database["public"]["Enums"]["file_status"]
@@ -200,6 +201,7 @@ export type Database = {
           owner_id: string
           preview_status?: Database["public"]["Enums"]["preview_status"]
           preview_updated_at?: string | null
+          purge_requested_at?: string | null
           share_id?: string | null
           size_bytes: number
           status?: Database["public"]["Enums"]["file_status"]
@@ -223,6 +225,7 @@ export type Database = {
           owner_id?: string
           preview_status?: Database["public"]["Enums"]["preview_status"]
           preview_updated_at?: string | null
+          purge_requested_at?: string | null
           share_id?: string | null
           size_bytes?: number
           status?: Database["public"]["Enums"]["file_status"]
@@ -330,6 +333,7 @@ export type Database = {
           name: string
           owner_id: string
           parent_id: string | null
+          purge_requested_at: string | null
           share_id: string | null
           updated_at: string
           visitor_hash: string | null
@@ -344,6 +348,7 @@ export type Database = {
           name: string
           owner_id: string
           parent_id?: string | null
+          purge_requested_at?: string | null
           share_id?: string | null
           updated_at?: string
           visitor_hash?: string | null
@@ -358,6 +363,7 @@ export type Database = {
           name?: string
           owner_id?: string
           parent_id?: string | null
+          purge_requested_at?: string | null
           share_id?: string | null
           updated_at?: string
           visitor_hash?: string | null

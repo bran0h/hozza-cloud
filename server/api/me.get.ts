@@ -10,11 +10,15 @@ export default defineEventHandler(async (event) => {
 
   const { data } = await adminDb(event)
     .from('profiles')
-    .select('id, email, full_name, avatar_url, role, quota_bytes, used_bytes')
+    .select('id, email, full_name, avatar_url, role')
     .eq('id', user.id)
     .maybeSingle()
 
   if (!data) return { id: user.id, email: user.email, role: 'user', quotaBytes: 0, usedBytes: 0 }
+
+  // Bytes queued for permanent deletion are already spoken for, so they do not
+  // count against the person who deleted them.
+  const { usedBytes, quotaBytes } = await usageFor(event, user.id)
 
   return {
     id: data.id,
@@ -22,7 +26,7 @@ export default defineEventHandler(async (event) => {
     fullName: data.full_name,
     avatarUrl: data.avatar_url,
     role: data.role,
-    quotaBytes: Number(data.quota_bytes),
-    usedBytes: Number(data.used_bytes),
+    quotaBytes,
+    usedBytes,
   }
 })

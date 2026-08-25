@@ -38,17 +38,21 @@ export default defineEventHandler(async (event): Promise<UploadTicket> => {
   }
 
   const db = adminDb(event)
-  const { data: profile } = await db
-    .from('profiles')
-    .select('quota_bytes, used_bytes')
-    .eq('id', user.id)
-    .single()
 
-  if (profile && Number(profile.used_bytes) + body.sizeBytes > Number(profile.quota_bytes)) {
-    const left = Number(profile.quota_bytes) - Number(profile.used_bytes)
+  /*
+   * Usage with queued deletions already taken off.
+   *
+   * Emptying the trash queues rows and lets a background drain remove them, so
+   * `used_bytes` still counts those bytes for a while. Charging for them here was
+   * the worst version of the delay: somebody clears space, is told it is gone,
+   * and is then refused the upload they cleared it for.
+   */
+  const { usedBytes, quotaBytes } = await usageFor(event, user.id)
+
+  if (usedBytes + body.sizeBytes > quotaBytes) {
     throw createError({
       statusCode: 507,
-      message: `Not enough space — ${formatBytes(Math.max(0, left))} remaining`,
+      message: `Not enough space — ${formatBytes(Math.max(0, quotaBytes - usedBytes))} remaining`,
     })
   }
 

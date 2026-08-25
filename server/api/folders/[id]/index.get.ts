@@ -97,36 +97,51 @@ export default defineEventHandler(async (event) => {
   const sharedPromise =
     folder.parent_id === null ? listSharedWithMe(event, user, rlsDb) : Promise.resolve([] as any[])
 
-  const [
-    { data: crumbRows },
-    { data: folders },
-    { data: files },
-    { data: childSizes },
-    { data: ownSize },
-  ] = await Promise.all([
-    folder.ancestor_ids.length
-      ? db.from('folders').select('id, name').in('id', folder.ancestor_ids)
-      : Promise.resolve({ data: [] as any[] }),
-    db
-      .from('folders')
-      .select('id, name, owner_id, color, created_at, updated_at')
-      .eq('parent_id', folderId)
-      .is('deleted_at', null)
-      .order('name'),
-    db
-      .from('files')
-      .select(
-        'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at',
-      )
-      .eq('folder_id', folderId)
-      .is('deleted_at', null)
-      .order('name'),
-    // Recursive sizes for every subfolder in one call rather than one per row.
-    // These go through the *user* client: both functions gate on
-    // can_read_folder(), which needs auth.uid() from the caller's JWT.
-    rlsDb.rpc('folder_child_sizes', { p_parent_id: folderId }),
-    rlsDb.rpc('folder_size', { p_folder_id: folderId }),
-  ])
+  const [{ data: crumbRows }, folders, files, { data: childSizes }, { data: ownSize }] =
+    await Promise.all([
+      folder.ancestor_ids.length
+        ? db.from('folders').select('id, name').in('id', folder.ancestor_ids)
+        : Promise.resolve({ data: [] as any[] }),
+      /*
+       * Both listings are paged.
+       *
+       * An unbounded select stops at PostgREST's `db-max-rows` and reports it as
+       * an ordinary success, so a folder holding more than a thousand files
+       * rendered exactly a thousand of them — while the count beside it, which
+       * comes from an aggregate rather than the rows, said the true number. The
+       * folder looked like it had lost files it had not lost.
+       *
+       * `id` breaks ties on `name`: duplicate names are legal across a listing
+       * and rows that swap places between pages are rows read twice or skipped.
+       */
+      pageThrough<any>((from, to) =>
+        db
+          .from('folders')
+          .select('id, name, owner_id, color, created_at, updated_at')
+          .eq('parent_id', folderId)
+          .is('deleted_at', null)
+          .order('name')
+          .order('id')
+          .range(from, to),
+      ),
+      pageThrough<any>((from, to) =>
+        db
+          .from('files')
+          .select(
+            'id, name, extension, mime_type, size_bytes, status, preview_status, width, height, duration_seconds, owner_id, created_at, updated_at',
+          )
+          .eq('folder_id', folderId)
+          .is('deleted_at', null)
+          .order('name')
+          .order('id')
+          .range(from, to),
+      ),
+      // Recursive sizes for every subfolder in one call rather than one per row.
+      // These go through the *user* client: both functions gate on
+      // can_read_folder(), which needs auth.uid() from the caller's JWT.
+      rlsDb.rpc('folder_child_sizes', { p_parent_id: folderId }),
+      rlsDb.rpc('folder_size', { p_folder_id: folderId }),
+    ])
 
   // `in()` does not preserve order, so re-sort by the ancestor chain. Only the
   // segments the caller can actually see are included — someone with a share on
@@ -143,8 +158,8 @@ export default defineEventHandler(async (event) => {
   const ownerIds = [
     ...new Set(
       [
-        ...(folders ?? []).map((f: any) => f.owner_id),
-        ...(files ?? []).map((f: any) => f.owner_id),
+        ...folders.map((f: any) => f.owner_id),
+        ...files.map((f: any) => f.owner_id),
         // The folder's own owner too, or an empty drive gives a banner with
         // nobody's name on it.
         ...(browsingSomeoneElse ? [folder.owner_id] : []),
@@ -164,13 +179,13 @@ export default defineEventHandler(async (event) => {
    * rather than one per row.
    */
   const shareInfo = new Map<string, { links: number; people: number }>()
-  if (permission === 'owner' && (folders ?? []).length) {
+  if (permission === 'owner' && folders.length) {
     const { data: shares } = await db
       .from('folder_shares')
       .select('folder_id, audience')
       .in(
         'folder_id',
-        (folders ?? []).map((f: any) => f.id),
+        folders.map((f: any) => f.id),
       )
       .is('revoked_at', null)
       .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
@@ -235,7 +250,7 @@ export default defineEventHandler(async (event) => {
         : null,
     },
     breadcrumbs,
-    folders: (folders ?? []).map((f: any) =>
+    folders: folders.map((f: any) =>
       withOwner({
         ...f,
         size_bytes: sizeByFolder.get(f.id)?.size ?? 0,
@@ -244,7 +259,7 @@ export default defineEventHandler(async (event) => {
         share_people: shareInfo.get(f.id)?.people ?? 0,
       }),
     ),
-    files: (files ?? []).map(withOwner),
+    files: files.map(withOwner),
     sharedWithMe,
     isRoot: folder.parent_id === null,
     isVirtual: false,

@@ -1,5 +1,12 @@
 import { readExifDate } from '~~/shared/exifDate'
 import { generateThumbnail } from '~/utils/thumbnail'
+import { describeUploadError, UploadHttpError } from '~/utils/uploadError'
+import {
+  clearFailureLog,
+  loadFailureLog,
+  saveFailureLog,
+  type LoggedFailure,
+} from '~/utils/uploadFailureLog'
 import type { SkippedEntry } from '~/utils/directoryUpload'
 import type { UploadTicket } from '~~/shared/types'
 
@@ -15,6 +22,25 @@ export interface UploadItem {
   state: UploadState
   progress: number
   error: string | null
+  /**
+   * The original error text behind `error`.
+   *
+   * `error` is written for a person ("The server took too long to respond…");
+   * this is the `[POST] "/api/…": 504` it came from, which is what a bug
+   * report needs.
+   */
+  errorDetail?: string | null
+  /** False when sending the same bytes again is certain to fail the same way. */
+  errorRetryable?: boolean
+  /**
+   * Where a retry should pick up.
+   *
+   * `finalise` means the bytes are already in storage and only the last hop —
+   * regenerating the thumbnail and telling the server the object landed —
+   * needs doing again. Re-sending a 4 GB video because one 200-byte POST timed
+   * out is the thing this exists to avoid.
+   */
+  resumeFrom?: 'start' | 'finalise'
   fileId: string | null
   /**
    * The finished row, as the server wrote it.
@@ -41,14 +67,52 @@ export interface UploadProblem {
   name: string
   reason: string
   stage: 'collect' | 'folder' | 'upload'
+  /** Raw error text behind `reason`, when there was one. */
+  detail?: string
+  /**
+   * Whether another attempt could succeed. With `itemId` it means "press
+   * Retry"; without one it means "pick the file again".
+   */
+  retryable?: boolean
+  /** Epoch ms. Set on entries restored from an earlier page load. */
+  at?: number
+  /**
+   * The queue entry this came from, when the file is still in memory and can be
+   * sent again. Absent for anything restored from the log: a browser will not
+   * hand back a `File` the user picked before the page reloaded, so those have
+   * to be re-selected rather than retried.
+   */
+  itemId?: string
 }
 
 const MAX_CONCURRENT = 3
 
+/**
+ * Whether the persisted failure log has been read this page load. Module scope
+ * rather than `useState`: it is only ever set behind an `import.meta.client`
+ * guard, so a server request never touches it.
+ */
+let hydrated = false
+
 export function useUploader() {
   const items = useState<UploadItem[]>('upload-queue', () => [])
   const skipped = useState<UploadProblem[]>('upload-skipped', () => [])
+  /**
+   * Failures from earlier page loads, read back from localStorage.
+   *
+   * Kept apart from `skipped` because these have no `File` behind them any
+   * more: they can be read and copied, but only re-selecting the files can
+   * actually retry them.
+   */
+  const logged = useState<LoggedFailure[]>('upload-failure-log', () => [])
   const controllers = new Map<string, XMLHttpRequest>()
+
+  // One read per page load, on the client only — `useState` survives navigation
+  // but not a reload, and localStorage does not exist on the server.
+  if (import.meta.client && !hydrated) {
+    hydrated = true
+    logged.value = loadFailureLog()
+  }
 
   const active = computed(() =>
     items.value.filter((i) => i.state !== 'done' && i.state !== 'error' && i.state !== 'cancelled'),
@@ -57,18 +121,88 @@ export function useUploader() {
 
   /**
    * Everything that did not end up stored, in one list: files discarded while
-   * reading the folder, and queued files whose upload failed.
+   * reading the folder, queued files whose upload failed, and failures kept
+   * from earlier page loads.
    */
-  const problems = computed<UploadProblem[]>(() => [
-    ...skipped.value,
-    ...items.value
-      .filter((i) => i.state === 'error')
-      .map((i) => ({
-        name: i.file.name,
-        reason: i.error ?? 'Upload failed',
-        stage: 'upload' as const,
-      })),
-  ])
+  const problems = computed<UploadProblem[]>(() => {
+    const live: UploadProblem[] = [
+      ...skipped.value,
+      ...items.value
+        .filter((i) => i.state === 'error')
+        .map((i) => ({
+          name: i.file.name,
+          reason: i.error ?? 'Upload failed',
+          detail: i.errorDetail ?? undefined,
+          retryable: i.errorRetryable !== false,
+          stage: 'upload' as const,
+          // Only set where sending it again could actually work — the report
+          // uses its presence to decide whether to offer a Retry.
+          itemId: i.errorRetryable === false ? undefined : i.id,
+        })),
+    ]
+
+    /*
+     * Everything live is also in the log, so the log can only contribute what
+     * this page load has no entry for. Without this a file that failed a minute
+     * ago was listed twice — once as a retryable queue entry and once as its own
+     * saved copy — and the count above the report was double the truth.
+     */
+    const seen = new Set(live.map((p) => `${p.stage}|${p.name}`))
+    return [
+      ...live,
+      ...logged.value
+        .filter((e) => !seen.has(`${e.stage}|${e.name}`))
+        .map((e) => ({
+          name: e.name,
+          reason: e.reason,
+          detail: e.detail,
+          stage: e.stage,
+          at: e.at,
+          retryable: e.retryable,
+        })),
+    ]
+  })
+
+  /**
+   * Failures worth another attempt: the file is still in memory *and* the error
+   * was not a permanent refusal.
+   */
+  const retryable = computed(() =>
+    items.value.filter((i) => i.state === 'error' && i.errorRetryable !== false),
+  )
+
+  /**
+   * Adds to the list that outlives this page load.
+   *
+   * One entry per name and stage: a file retried four times and failing four
+   * times is still one missing file, and appending each attempt would grow the
+   * report — and the stored blob — with nothing new in it.
+   */
+  function log(entries: Array<Omit<LoggedFailure, 'at'>>) {
+    if (!entries.length) return
+    const at = Date.now()
+    const replaced = new Set(entries.map((e) => `${e.stage} ${e.name}`))
+    logged.value = [
+      ...logged.value.filter((e) => !replaced.has(`${e.stage} ${e.name}`)),
+      ...entries.map((e) => ({ ...e, at })),
+    ]
+    saveFailureLog(logged.value)
+  }
+
+  /**
+   * Drops a name from the log once it has gone up after all.
+   *
+   * Matched by name rather than by queue id: the whole point is that a file
+   * logged before a reload can be picked again, and the second attempt is a
+   * different queue entry. Two files with the same name in different folders
+   * will clear each other, which is a better failure than a report insisting a
+   * file is missing when it is sitting in the drive.
+   */
+  function forget(name: string) {
+    if (!logged.value.some((e) => e.name === name || e.name.endsWith(`/${name}`))) return
+    logged.value = logged.value.filter((e) => e.name !== name && !e.name.endsWith(`/${name}`))
+    saveFailureLog(logged.value)
+  }
 
   /** Records items a folder read threw away, so the report can name them. */
   function reportSkipped(entries: SkippedEntry[], stage: UploadProblem['stage'] = 'collect') {
@@ -80,6 +214,11 @@ export function useUploader() {
       ...skipped.value,
       ...entries.map((e) => ({ name: e.path, reason: e.reason, stage })),
     ]
+    // `.DS_Store` and friends were meant to be dropped; remembering them past a
+    // reload would keep the queue reporting problems after a clean upload.
+    log(
+      entries.filter((e) => !e.deliberate).map((e) => ({ name: e.path, reason: e.reason, stage })),
+    )
   }
 
   /** Every file into the same folder — the plain case. */
@@ -129,27 +268,45 @@ export function useUploader() {
     items.value = items.value.map((i) => (i.id === id ? { ...i, ...p } : i))
   }
 
+  /** The item as it stands now — `patch()` replaces objects, so a captured one goes stale. */
+  function current(id: string): UploadItem | undefined {
+    return items.value.find((i) => i.id === id)
+  }
+
   async function run(item: UploadItem) {
+    /*
+     * A retry of an upload whose bytes already landed skips straight to the
+     * last hop. `fileId` proves the row was reserved and the object was PUT —
+     * the only step left is regenerating the thumbnail (cheap, and needed for
+     * the dimensions) and asking the server to verify and flip the row.
+     */
+    const resuming = item.resumeFrom === 'finalise' && !!item.fileId
+    let fileId = item.fileId ?? ''
+
     try {
       // 1. reserve a row and get a presigned PUT. Share uploads go through
       // /api/share/:token/... — the same handshake, authorised by the link
       // rather than by a session.
-      patch(item.id, { state: 'thumbnailing', progress: 0 })
-      const ticket = item.shareToken
-        ? await $fetch<UploadTicket>(`/api/share/${item.shareToken}/uploads`, {
-            method: 'POST',
-            body: {
-              folderId: item.folderId,
-              name: item.file.name,
-              sizeBytes: item.file.size,
-              mimeType: item.file.type,
-            },
-          })
-        : await $fetch<UploadTicket>(`/api/folders/${item.folderId}/uploads`, {
-            method: 'POST',
-            body: { name: item.file.name, sizeBytes: item.file.size, mimeType: item.file.type },
-          })
-      patch(item.id, { fileId: ticket.fileId })
+      patch(item.id, { state: 'thumbnailing', progress: resuming ? 100 : 0 })
+      let ticket: UploadTicket | null = null
+      if (!resuming) {
+        ticket = item.shareToken
+          ? await $fetch<UploadTicket>(`/api/share/${item.shareToken}/uploads`, {
+              method: 'POST',
+              body: {
+                folderId: item.folderId,
+                name: item.file.name,
+                sizeBytes: item.file.size,
+                mimeType: item.file.type,
+              },
+            })
+          : await $fetch<UploadTicket>(`/api/folders/${item.folderId}/uploads`, {
+              method: 'POST',
+              body: { name: item.file.name, sizeBytes: item.file.size, mimeType: item.file.type },
+            })
+        fileId = ticket.fileId
+        patch(item.id, { fileId })
+      }
 
       // 2. thumbnail first — cheap, and a failure here must not abort the upload
       const thumb = await generateThumbnail(item.file)
@@ -172,18 +329,21 @@ export function useUploader() {
         }
       }
 
-      // 3. the bytes, straight to R2 — in one PUT, or in parts for a big file
-      patch(item.id, { state: 'uploading' })
+      // 3. the bytes, straight to R2 — in one PUT, or in parts for a big file.
+      // Skipped on a finalise-only retry: they are already in the bucket.
+      if (ticket) {
+        patch(item.id, { state: 'uploading' })
 
-      if (ticket.multipart) {
-        patch(item.id, { uploadId: ticket.multipart.uploadId })
-        // `ticket.fileId`, not `item.fileId`: patch() replaces the item in the
-        // array rather than mutating it, so this local object still says null.
-        await uploadInParts(item, ticket.multipart, ticket.fileId)
-      } else {
-        await putWithProgress(item.id, ticket.uploadUrl, item.file, ticket.headers, (pct) =>
-          patch(item.id, { progress: pct }),
-        )
+        if (ticket.multipart) {
+          patch(item.id, { uploadId: ticket.multipart.uploadId })
+          // `ticket.fileId`, not `item.fileId`: patch() replaces the item in the
+          // array rather than mutating it, so this local object still says null.
+          await uploadInParts(item, ticket.multipart, ticket.fileId)
+        } else {
+          await putWithProgress(item.id, ticket.uploadUrl, item.file, ticket.headers, (pct) =>
+            patch(item.id, { progress: pct }),
+          )
+        }
       }
 
       // 4. thumbnail, if we managed to make one
@@ -191,8 +351,8 @@ export function useUploader() {
       if (thumb.blob) {
         try {
           const previewPath = item.shareToken
-            ? `/api/share/${item.shareToken}/files/${ticket.fileId}/preview-url?sizeBytes=${thumb.blob.size}`
-            : `/api/files/${ticket.fileId}/preview-url?sizeBytes=${thumb.blob.size}`
+            ? `/api/share/${item.shareToken}/files/${fileId}/preview-url?sizeBytes=${thumb.blob.size}`
+            : `/api/files/${fileId}/preview-url?sizeBytes=${thumb.blob.size}`
           const t = await $fetch<UploadTicket>(previewPath, { method: 'POST' })
           await putWithProgress(item.id, t.uploadUrl, thumb.blob, t.headers)
           hasPreview = true
@@ -204,8 +364,8 @@ export function useUploader() {
       // 5. server verifies the object landed, then flips the row to ready
       patch(item.id, { state: 'finalising', progress: 100 })
       const completePath = item.shareToken
-        ? `/api/share/${item.shareToken}/files/${ticket.fileId}/complete`
-        : `/api/files/${ticket.fileId}/complete`
+        ? `/api/share/${item.shareToken}/files/${fileId}/complete`
+        : `/api/files/${fileId}/complete`
       const row = await $fetch<Record<string, unknown>>(completePath, {
         method: 'POST',
         body: {
@@ -217,14 +377,57 @@ export function useUploader() {
         },
       })
 
-      patch(item.id, { state: 'done', progress: 100, row })
+      patch(item.id, {
+        state: 'done',
+        progress: 100,
+        row,
+        error: null,
+        errorDetail: null,
+        resumeFrom: undefined,
+      })
+      forget(item.file.name)
     } catch (err: any) {
-      if (item.state === 'cancelled') return
-      const reason = err?.data?.message ?? err?.message ?? 'Upload failed'
-      // The report shows the reason; the console keeps the whole error, which is
-      // the only place a status code or a stack survives.
+      /*
+       * The live state, not the captured one: `cancel()` patches the item while
+       * this function is still holding the object from before, so reading
+       * `item.state` here saw 'uploading' and a deliberate cancel was recorded
+       * as a failure.
+       */
+      const state = current(item.id)?.state
+      if (state === 'cancelled') return
+
+      const { reason, detail, retryable: canRetry } = describeUploadError(err)
+      const status = err?.status ?? err?.statusCode
+      // The report shows the sentence; the console keeps the whole error, which
+      // is the only place a status code or a stack survives.
       console.warn('[upload] failed', item.file.name, reason, err)
-      patch(item.id, { state: 'error', error: reason })
+
+      /*
+       * Only the last hop failed if we got as far as 'finalising' — the object
+       * is in storage and a retry has no reason to send it again. Anything
+       * earlier has to start over: a half-finished multipart upload cannot be
+       * resumed with a new ticket.
+       */
+      /*
+       * A resume that comes back 404 or 410 has lost the reservation it was
+       * finishing — the row was cleaned up, so the next attempt has to start
+       * from a new ticket rather than keep asking about a file that is gone.
+       */
+      const staleResume = resuming && (status === 404 || status === 410)
+      const canFinalise = state === 'finalising' && !!current(item.id)?.fileId && !staleResume
+
+      patch(item.id, {
+        state: 'error',
+        error: reason,
+        errorDetail: detail ?? null,
+        errorRetryable: canRetry || staleResume,
+        resumeFrom: canFinalise ? 'finalise' : 'start',
+        fileId: staleResume ? null : (current(item.id)?.fileId ?? null),
+      })
+      // Logged whether or not it can be retried: the point of the log is to
+      // answer "what is missing from my drive", and a permanent refusal is
+      // exactly the kind of thing worth still knowing about tomorrow.
+      log([{ name: item.file.name, reason, detail, stage: 'upload', retryable: canRetry }])
     } finally {
       controllers.delete(item.id)
       void pump()
@@ -300,7 +503,13 @@ export function useUploader() {
       xhr.onload = () =>
         xhr.status >= 200 && xhr.status < 300
           ? resolve(xhr.getResponseHeader('ETag'))
-          : reject(new Error(`Storage rejected a part (HTTP ${xhr.status})`))
+          : reject(
+              new UploadHttpError(
+                `Storage rejected a part (HTTP ${xhr.status})`,
+                xhr.status,
+                'storage',
+              ),
+            )
       xhr.onerror = () => reject(new Error('Network error during upload'))
       xhr.onabort = () => reject(new Error('Cancelled'))
       xhr.send(body)
@@ -329,7 +538,13 @@ export function useUploader() {
       xhr.onload = () =>
         xhr.status >= 200 && xhr.status < 300
           ? resolve()
-          : reject(new Error(`Storage rejected the upload (HTTP ${xhr.status})`))
+          : reject(
+              new UploadHttpError(
+                `Storage rejected the upload (HTTP ${xhr.status})`,
+                xhr.status,
+                'storage',
+              ),
+            )
       xhr.onerror = () => reject(new Error('Network error during upload'))
       xhr.onabort = () => reject(new Error('Cancelled'))
       xhr.send(body)
@@ -354,11 +569,52 @@ export function useUploader() {
     }
   }
 
+  /**
+   * Sends a failed item again, from as late a point as it can.
+   *
+   * Permanent refusals are left alone — a 403 or a file over the size limit
+   * will land in exactly the same place, and burning the upload again teaches
+   * nobody anything.
+   */
+  function retry(id: string) {
+    const item = current(id)
+    if (!item || item.state !== 'error' || item.errorRetryable === false) return
+    patch(id, {
+      state: 'queued',
+      error: null,
+      errorDetail: null,
+      errorRetryable: undefined,
+      // A restart needs a fresh row and a fresh link; a finalise-only retry
+      // keeps the fileId it already has.
+      fileId: item.resumeFrom === 'finalise' ? item.fileId : null,
+      uploadId: null,
+      progress: item.resumeFrom === 'finalise' ? 100 : 0,
+    })
+    void pump()
+  }
+
+  /** Every failure that can be retried, in one go. */
+  function retryAll() {
+    for (const item of retryable.value) retry(item.id)
+  }
+
   function clearFinished() {
     items.value = items.value.filter(
       (i) => i.state !== 'done' && i.state !== 'cancelled' && i.state !== 'error',
     )
     skipped.value = []
+    clearProblems()
+  }
+
+  /**
+   * Forgets the whole problem list, including the persisted one — the user
+   * saying "I have seen this". Nothing else empties the log, so it survives
+   * reloads until it is dismissed.
+   */
+  function clearProblems() {
+    skipped.value = []
+    logged.value = []
+    clearFailureLog()
   }
 
   return {
@@ -366,10 +622,14 @@ export function useUploader() {
     active,
     isUploading,
     problems,
+    retryable,
     reportSkipped,
     enqueue,
     enqueueTargeted,
     cancel,
+    retry,
+    retryAll,
     clearFinished,
+    clearProblems,
   }
 }

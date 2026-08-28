@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCard, NProgress, NText } from 'naive-ui'
 
-const { items, problems, cancel, clearFinished } = useUploader()
+const { items, problems, retryable, cancel, retry, retryAll, clearFinished } = useUploader()
 
 /**
  * A folder upload can be hundreds of files. Rendering all of them turns the
@@ -45,7 +45,9 @@ const finished = computed(
 
 const title = computed(() => {
   const total = counted.value.length
-  if (!total) return problems.value.length ? 'Nothing uploaded' : 'Uploads'
+  // With no queue at all, any problems are ones restored from an earlier visit
+  // — "Nothing uploaded" would be a lie about an upload that never started.
+  if (!total) return problems.value.length ? 'Unfinished uploads' : 'Uploads'
   if (remaining.value > 0) return `Uploading ${finished.value} of ${total}`
   return failed.value ? `${finished.value - failed.value} of ${total} uploaded` : 'Uploads finished'
 })
@@ -101,6 +103,19 @@ const LABEL: Record<string, string> = {
               >
                 Cancel
               </NButton>
+              <!--
+                Only where it can work: a 403 or an oversized file fails the same
+                way every time, and `errorRetryable` is how the queue knows.
+              -->
+              <NButton
+                v-else-if="item.state === 'error' && item.errorRetryable !== false"
+                text
+                size="tiny"
+                type="primary"
+                @click="retry(item.id)"
+              >
+                Retry
+              </NButton>
             </div>
             <NProgress
               :percentage="item.progress"
@@ -135,6 +150,22 @@ const LABEL: Record<string, string> = {
           @click="showReport = true"
         >
           {{ problems.length }} item{{ problems.length === 1 ? '' : 's' }} not uploaded — why?
+        </NButton>
+
+        <!--
+          The report is where the reasons and the per-reason retries live; this
+          is the shortcut for the common case where every failure has the same
+          cause and the answer is simply "try again".
+        -->
+        <NButton
+          v-if="retryable.length > 1"
+          text
+          size="tiny"
+          type="primary"
+          class="mt-1 block"
+          @click="retryAll"
+        >
+          Retry {{ retryable.length }} failed
         </NButton>
       </NCard>
     </div>

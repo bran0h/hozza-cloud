@@ -18,6 +18,12 @@ export interface SkippedEntry {
   /** Path as it appeared on disk, e.g. "Photos/2026/a.jpg". */
   path: string
   reason: string
+  /**
+   * True when dropping it was the intended behaviour, not a fault — a
+   * `.DS_Store` and a file the disk would not open both belong in the report,
+   * but only one of them is worth remembering after a reload.
+   */
+  deliberate?: boolean
 }
 
 export interface Collected {
@@ -44,7 +50,7 @@ export function entriesFromInput(files: FileList | File[]): Collected {
     const shown = rel || file.name
 
     if (isJunk(file.name)) {
-      skipped.push({ path: shown, reason: junkReason(file.name) })
+      skipped.push({ path: shown, reason: junkReason(file.name), deliberate: true })
       continue
     }
 
@@ -123,7 +129,7 @@ async function walk(entry: FileSystemEntry, prefix: string, ctx: Collected): Pro
     }
 
     if (isJunk(result.file.name)) {
-      ctx.skipped.push({ path: shown, reason: junkReason(result.file.name) })
+      ctx.skipped.push({ path: shown, reason: junkReason(result.file.name), deliberate: true })
       return
     }
 

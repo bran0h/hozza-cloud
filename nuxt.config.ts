@@ -79,6 +79,8 @@ export default defineNuxtConfig({
     },
     public: {
       siteUrl: '',
+      // Where roles are managed; linked from the admin panel.
+      authUrl: 'https://auth.hozza.dev',
     },
   },
 

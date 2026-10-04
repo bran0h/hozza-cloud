@@ -1,14 +1,5 @@
 <script setup lang="ts">
-import {
-  NButton,
-  NDataTable,
-  NInputNumber,
-  NSelect,
-  NTag,
-  NText,
-  NTooltip,
-  useMessage,
-} from 'naive-ui'
+import { NButton, NDataTable, NInputNumber, NTag, NText, NTooltip, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { formatBytes } from '~/utils/format'
 
@@ -21,11 +12,10 @@ interface AdminUser {
   id: string
   email: string
   full_name: string | null
-  role: 'admin' | 'user'
+  roles: string[]
   quota_bytes: number
   used_bytes: number
   created_at: string
-  seeded_admin: boolean
   /** Null for accounts with no drive of their own — every non-admin (§5.5). */
   root_folder_id: string | null
 }
@@ -35,7 +25,7 @@ const { data, pending, refresh } = await useFetch<{ users: AdminUser[] }>('/api/
   server: false,
 })
 
-const { profile } = useProfile()
+const config = useRuntimeConfig()
 const busy = ref<string | null>(null)
 
 async function patch(id: string, body: Record<string, unknown>, what: string) {
@@ -65,24 +55,24 @@ const columns = computed<DataTableColumns<AdminUser>>(() => [
       ]),
   },
   {
-    title: 'Role',
-    key: 'role',
-    width: 150,
+    // Read-only: roles are managed at auth.hozza.dev, which every app shares.
+    title: 'Roles',
+    key: 'roles',
+    width: 170,
     render: (u) =>
-      // A seeded admin is re-promoted by the login trigger, so a control that
-      // appears to demote them would quietly undo itself.
-      u.seeded_admin
-        ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => 'admin (seeded)')
-        : h(NSelect, {
-            value: u.role,
-            size: 'small',
-            disabled: busy.value === u.id || u.id === profile.value?.id,
-            options: [
-              { label: 'admin', value: 'admin' },
-              { label: 'user', value: 'user' },
-            ],
-            'onUpdate:value': (role: string) => patch(u.id, { role }, `${u.email} is now ${role}`),
-          }),
+      h(
+        'div',
+        { class: 'flex flex-wrap gap-1' },
+        u.roles.length
+          ? u.roles.map((r) =>
+              h(
+                NTag,
+                { size: 'small', bordered: false, type: r === 'admin' ? 'success' : 'default' },
+                () => r,
+              ),
+            )
+          : [h(NText, { depth: 3, class: 'text-xs' }, () => 'none')],
+      ),
   },
   {
     // The unit belongs in the header, not repeated in every cell.
@@ -207,9 +197,9 @@ function formatDate(iso: string) {
       />
     </div>
     <NText depth="3" class="mt-3 block text-xs">
-      Quotas are per account and apply to everything that account uploads. Seeded admins are listed
-      in <code>admin_emails</code> and are promoted again on every sign-in. Opening someone's files
-      is recorded in the audit log.
+      Quotas are per account and apply to everything that account uploads. Roles are managed at
+      <a :href="config.public.authUrl" target="_blank" rel="noopener">{{ config.public.authUrl }}</a
+      >, together with the other apps. Opening someone's files is recorded in the audit log.
     </NText>
   </div>
 </template>

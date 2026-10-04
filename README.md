@@ -351,3 +351,21 @@ server/       Nitro API routes and server utils
 database/     migrations, seeders, the migration CLI, RLS tests
 public/icons/filetypes/   default file-type SVGs
 ```
+
+## Access
+
+Who may use hozza-cloud is decided by roles managed at **auth.hozza.dev** (one list for
+every app). An account needs the `cloud` role, or `admin`, which opens everything; the
+rule is the database function `has_role()`, so it is asked, never re-implemented.
+
+- Every route of the app requires it (`requireCloud`), except the ones behind a public
+  link: writing through a link needs an account but not membership.
+- An account without it gets `/no-access` instead of a wall of failed requests.
+- Sharing a folder with an email gives that person the `cloud` role (now, or at their
+  first sign-in), since they could not open the app otherwise.
+- The admin panel shows roles but does not edit them; quotas are still edited here.
+- `admin_emails` only decides who becomes an admin when an account is _created_.
+  Seeders no longer re-promote on every deploy.
+
+Until the roles migration (in the auth project) has been applied, `has_role()` does not
+exist and the old rule applies, so deploying before migrating changes nothing.

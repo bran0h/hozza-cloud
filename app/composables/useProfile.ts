@@ -4,6 +4,10 @@ export interface Profile {
   fullName?: string | null
   avatarUrl?: string | null
   role: 'admin' | 'user'
+  /** Everything this account may open, managed at auth.hozza.dev. */
+  roles: string[]
+  /** Whether this account may use hozza-cloud at all (`cloud` or `admin`). */
+  cloudAccess: boolean
   quotaBytes: number
   usedBytes: number
 }

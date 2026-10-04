@@ -6,9 +6,15 @@ const supabase = useSupabaseClient()
 
 // The role is not in the session, so the admin entry point cannot be decided
 // until the profile lands. Non-blocking: the header renders without it.
-const { isAdmin, load: loadProfile } = useProfile()
+const { isAdmin, profile, load: loadProfile } = useProfile()
 onMounted(() => {
   void loadProfile()
+})
+
+// An account without the `cloud` role can sign in but has nothing to see here. The
+// session is fine, so it gets an explanation rather than a wall of failed requests.
+watch(profile, (p) => {
+  if (p && p.cloudAccess === false) void navigateTo('/no-access', { replace: true })
 })
 
 const search = useSearchOverlay()

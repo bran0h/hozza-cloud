@@ -3,9 +3,9 @@ import { type Kysely, sql } from 'kysely'
 export const ADMIN_EMAILS = ['admin2@example.com', 'admin@example.com']
 
 /**
- * Idempotent, so this runs on every deploy and the admin list in the repo stays
- * the source of truth. The second statement covers the case where someone was
- * added to the list *after* they had already signed up.
+ * Idempotent, so this runs on every deploy. The list only decides who becomes an
+ * admin when their account is *created*. After that, roles belong to auth.hozza.dev:
+ * promoting from here on every deploy would quietly undo an admin removed there.
  */
 export async function run(db: Kysely<any>): Promise<void> {
   for (const email of ADMIN_EMAILS) {
@@ -14,11 +14,4 @@ export async function run(db: Kysely<any>): Promise<void> {
       on conflict (email) do nothing
     `.execute(db)
   }
-
-  await sql`
-    update public.profiles p
-       set role = 'admin'
-      from public.admin_emails a
-     where a.email = p.email and p.role <> 'admin'
-  `.execute(db)
 }

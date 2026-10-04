@@ -21,7 +21,7 @@ const Body = z.object({
  * this server.
  */
 export default defineEventHandler(async (event): Promise<UploadTicket> => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
   const body = await parseBody(event, Body)
 

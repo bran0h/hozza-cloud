@@ -8,7 +8,7 @@ import type { FolderPermission } from '~~/shared/types'
  * root folder — the client does not need to know its id to make the first call.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const idParam = getRouterParam(event, 'id')!
   const db = adminDb(event)
 

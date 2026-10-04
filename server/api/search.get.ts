@@ -14,7 +14,7 @@ const Query = z.object({
  * one place a drift shows up is as somebody else's files in your results.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const { q, limit } = parseQuery(event, Query)
   const db = await userDb(event)
 

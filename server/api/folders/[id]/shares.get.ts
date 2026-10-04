@@ -1,5 +1,5 @@
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
 
   // Only the owner may see who a folder is shared with — recipients must not be

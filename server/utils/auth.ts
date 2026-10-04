@@ -32,6 +32,61 @@ export async function requireUser(event: H3Event): Promise<CurrentUser> {
   return user
 }
 
+/**
+ * hozza-cloud is for people holding the `cloud` role, which is managed at
+ * auth.hozza.dev. `admin` opens it too: that rule lives in the database function
+ * `has_role()`, so it is asked rather than re-implemented here. Cached per request.
+ *
+ * Until the roles migration has been applied the function does not exist (PostgREST
+ * answers PGRST202). Then the old rule stands, any signed-in account may enter, so
+ * deploying before migrating changes nothing.
+ */
+export async function hasCloudAccess(event: H3Event): Promise<boolean> {
+  if (event.context._cloudAccess === undefined) {
+    const user = await currentUser(event)
+    if (!user) {
+      event.context._cloudAccess = false
+    } else {
+      const db = await serverSupabaseClient(event)
+      const { data, error } = await db.rpc('has_role', { role_name: 'cloud' })
+      if (error && error.code !== 'PGRST202') {
+        throw createError({ statusCode: 500, message: error.message })
+      }
+      let allowed = error ? true : data === true
+
+      // No profile means no roles: heal it, as ensureProvisioned would later, and ask again.
+      // An allowlisted email becomes an admin on creation, so it gets in.
+      if (!allowed) {
+        const created = await ensureProfile(event, user).catch(() => false)
+        if (created) {
+          const again = await db.rpc('has_role', { role_name: 'cloud' })
+          allowed = again.data === true
+        }
+      }
+      event.context._cloudAccess = allowed
+    }
+  }
+  return event.context._cloudAccess as boolean
+}
+
+/**
+ * Signed in AND allowed into hozza-cloud. Every route of the app itself uses this.
+ *
+ * Not the routes behind a public link (`/api/share/[token]/*`): writing through a
+ * link needs an account, but not membership, since the link is the invitation.
+ */
+export async function requireCloud(event: H3Event): Promise<CurrentUser> {
+  const user = await requireUser(event)
+  if (!(await hasCloudAccess(event))) {
+    throw createError({
+      statusCode: 403,
+      message: 'no_cloud_access',
+      data: { reason: 'no_cloud_access' },
+    })
+  }
+  return user
+}
+
 /** True when the caller has the admin role. Cached per request. */
 export async function isAdmin(event: H3Event): Promise<boolean> {
   if (event.context._isAdmin === undefined) {

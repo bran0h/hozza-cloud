@@ -10,7 +10,7 @@
  * other has.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const db = adminDb(event)
 
   /*

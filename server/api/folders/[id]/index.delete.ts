@@ -7,7 +7,7 @@
  * ancestor index — cheap because of the GIN index on ancestor_ids.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
 
   const perm = await folderPermission(event, folderId)

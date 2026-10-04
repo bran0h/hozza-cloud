@@ -385,6 +385,18 @@ export type Database = {
           },
         ]
       }
+      app_roles: {
+        Row: { builtin: boolean; created_at: string; description: string; name: string }
+        Insert: { builtin?: boolean; created_at?: string; description?: string; name: string }
+        Update: { builtin?: boolean; created_at?: string; description?: string; name?: string }
+        Relationships: []
+      }
+      pending_roles: {
+        Row: { created_at: string; email: string; roles: string[] }
+        Insert: { created_at?: string; email: string; roles?: string[] }
+        Update: { created_at?: string; email?: string; roles?: string[] }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -394,6 +406,7 @@ export type Database = {
           id: string
           quota_bytes: number
           role: Database["public"]["Enums"]["user_role"]
+          roles: string[]
           updated_at: string
           used_bytes: number
         }
@@ -405,6 +418,7 @@ export type Database = {
           id: string
           quota_bytes?: number
           role?: Database["public"]["Enums"]["user_role"]
+          roles?: string[]
           updated_at?: string
           used_bytes?: number
         }
@@ -416,6 +430,7 @@ export type Database = {
           id?: string
           quota_bytes?: number
           role?: Database["public"]["Enums"]["user_role"]
+          roles?: string[]
           updated_at?: string
           used_bytes?: number
         }
@@ -426,6 +441,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      grant_role_to_email: { Args: { p_email: string; p_role: string }; Returns: string }
+      has_role: { Args: { role_name: string }; Returns: boolean }
+      my_roles: { Args: never; Returns: string[] }
       can_manage_share: {
         Args: { p_file_id: string; p_folder_id: string }
         Returns: boolean

@@ -10,7 +10,7 @@ const Query = z.object({ uploadId: z.string().min(1).max(512) })
  * hear about, which is a day of storage rather than none.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const fileId = getRouterParam(event, 'id')!
   const { uploadId } = parseQuery(event, Query)
 

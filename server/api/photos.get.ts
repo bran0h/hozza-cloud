@@ -17,7 +17,7 @@ const Query = z.object({
  * scrolled, and an offset walk shows a row twice the moment anything is added.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const { before, limit } = parseQuery(event, Query)
 
   /*

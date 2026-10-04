@@ -12,7 +12,7 @@
  * worse than saying nothing.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
 
   // Not a real folder yet — the caller's own root, resolved per request.

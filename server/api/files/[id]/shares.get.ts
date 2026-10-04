@@ -5,7 +5,7 @@
  * is set, which is all the dialog needs to say "leave blank to keep it".
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const fileId = getRouterParam(event, 'id')!
 
   const db = adminDb(event)

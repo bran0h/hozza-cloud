@@ -20,7 +20,7 @@ const Body = z.object({
  * passwords must be hashed, neither of which the browser can be trusted with.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const fileId = getRouterParam(event, 'id')!
   const body = await parseBody(event, Body)
 

@@ -23,7 +23,7 @@ const Body = z.discriminatedUnion('audience', [
  * passwords must be hashed, neither of which can be enforced in the browser.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
   const body = await parseBody(event, Body)
 
@@ -100,6 +100,9 @@ export default defineEventHandler(async (event) => {
     if (error) throw mapDbError(error)
     created.push(data)
   }
+
+  // The recipient has to be able to open the app at all, so sharing gives them access to it.
+  await grantCloudToEmails(event, body.emails)
 
   /*
    * Notification is best-effort and happens after the rows are written: a share

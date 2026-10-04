@@ -7,7 +7,7 @@
  * streaming entirely. A folder id keeps the URL short whatever it contains.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
 
   // Read is enough: this takes copies, it changes nothing.

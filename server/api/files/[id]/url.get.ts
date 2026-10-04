@@ -8,7 +8,7 @@ import { PRESIGN_TTL, effectiveMimeType, isInlineSafe } from '~~/shared/constant
  * browser caches R2's response normally.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const fileId = getRouterParam(event, 'id')!
   const variant = String(getQuery(event).variant ?? 'original')
   const download = String(getQuery(event).download ?? '') === '1'

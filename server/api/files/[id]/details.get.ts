@@ -6,7 +6,7 @@
  * every row in a grid of two hundred.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const fileId = getRouterParam(event, 'id')!
   const db = adminDb(event)
 

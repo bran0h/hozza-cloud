@@ -37,7 +37,7 @@ const Body = z.object({
  * here that can reach an object belonging to anyone else.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const body = await parseBody(event, Body)
 
   if (!body.all && !body.folderIds.length && !body.fileIds.length) {

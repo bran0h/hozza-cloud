@@ -27,7 +27,7 @@ const idList = (raw?: string) =>
     .filter((s) => /^[0-9a-f-]{36}$/i.test(s))
 
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const q = parseQuery(event, Query)
 
   const fileIds = idList(q.files)

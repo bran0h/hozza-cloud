@@ -13,7 +13,7 @@
 const BATCH = 40
 
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
 
   const run = await purgeRequested(event, { limit: BATCH, ownerId: user.id })
   if (run.errors.length) console.warn('[trash] drain reported', run.errors)

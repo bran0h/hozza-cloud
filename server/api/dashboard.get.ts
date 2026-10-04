@@ -8,7 +8,7 @@
  * "what can this person see" stays defined once, in the policies.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const db = adminDb(event)
   const rls = await userDb(event)
 

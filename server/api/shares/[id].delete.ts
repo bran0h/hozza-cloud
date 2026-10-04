@@ -3,7 +3,7 @@
  * stops the token being reissued to someone else by chance.
  */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const shareId = getRouterParam(event, 'id')!
   const db = adminDb(event)
 

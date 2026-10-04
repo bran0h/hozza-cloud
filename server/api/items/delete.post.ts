@@ -14,7 +14,7 @@ const Body = z.object({
  * statements, and reports exactly what it skipped.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const body = await parseBody(event, Body)
 
   if (!body.folderIds.length && !body.fileIds.length) {

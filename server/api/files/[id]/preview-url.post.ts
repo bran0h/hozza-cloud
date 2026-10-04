@@ -10,7 +10,7 @@ const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
  * quota check.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const fileId = getRouterParam(event, 'id')!
   const sizeBytes = Number(getQuery(event).sizeBytes ?? 0)
 

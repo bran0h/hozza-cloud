@@ -1,6 +1,6 @@
 /** Everything known about one folder, for the details modal. */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
   const permission = await requireFolderRead(event, folderId)
   const db = adminDb(event)

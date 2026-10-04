@@ -8,7 +8,7 @@ const Body = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const fileId = getRouterParam(event, 'id')!
   const body = await parseBody(event, Body)
 

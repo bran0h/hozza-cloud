@@ -10,11 +10,24 @@ export default defineEventHandler(async (event) => {
 
   const { data } = await adminDb(event)
     .from('profiles')
-    .select('id, email, full_name, avatar_url, role')
+    .select('id, email, full_name, avatar_url, role, roles')
     .eq('id', user.id)
     .maybeSingle()
 
-  if (!data) return { id: user.id, email: user.email, role: 'user', quotaBytes: 0, usedBytes: 0 }
+  // Not requireCloud: the browser has to be able to ask this in order to learn it has no access.
+  const cloudAccess = await hasCloudAccess(event)
+
+  if (!data) {
+    return {
+      id: user.id,
+      email: user.email,
+      role: 'user',
+      roles: [],
+      cloudAccess,
+      quotaBytes: 0,
+      usedBytes: 0,
+    }
+  }
 
   // Bytes queued for permanent deletion are already spoken for, so they do not
   // count against the person who deleted them.
@@ -26,6 +39,8 @@ export default defineEventHandler(async (event) => {
     fullName: data.full_name,
     avatarUrl: data.avatar_url,
     role: data.role,
+    roles: (data.roles as string[] | null) ?? [],
+    cloudAccess,
     quotaBytes,
     usedBytes,
   }

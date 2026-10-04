@@ -14,7 +14,7 @@ const Body = z.object({
 
 /** Rename and/or move. Both are owner-only; the DB enforces it again via RLS. */
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  await requireCloud(event)
   const folderId = getRouterParam(event, 'id')!
   const body = await parseBody(event, Body)
 

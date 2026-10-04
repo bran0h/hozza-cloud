@@ -21,7 +21,7 @@ const Body = z.object({
  * nothing is overwritten.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const rootId = getRouterParam(event, 'id')!
   const body = await parseBody(event, Body)
 

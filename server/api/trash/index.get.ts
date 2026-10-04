@@ -6,7 +6,7 @@
  * shared folder's owner is the one who should be undoing deletions in it.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireCloud(event)
   const db = adminDb(event)
 
   const days = await getSetting(event, 'trash_retention_days')

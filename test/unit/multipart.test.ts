@@ -111,7 +111,7 @@ describe('a captured item never sees later patches', () => {
 
   it('patch replaces the item rather than mutating it', () => {
     // The premise. If this ever changes, the rule below stops mattering.
-    expect(uploader).toMatch(/items\.value = items\.value\.map\(/)
+    expect(uploader).toMatch(/next\[at\] = \{ \.\.\.item, \.\.\.p \}/)
   })
 
   it('takes the file id as an argument instead of reading it back', () => {

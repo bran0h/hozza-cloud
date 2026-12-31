@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { registerEndpoint, mountSuspended } from '@nuxt/test-utils/runtime'
 import { NMessageProvider } from 'naive-ui'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import Tray from '~/pages/tray.vue'
 import { useUploader } from '~/composables/useUploader'
@@ -71,6 +71,51 @@ describe('the menu bar window', () => {
     const { items } = useUploader()
     await vi.waitFor(() => expect(items.value).toHaveLength(1))
     expect(items.value[0]).toMatchObject({ folderId: 'root-id', file })
+  })
+
+  describe('with a folder chosen', () => {
+    let exists = true
+    registerEndpoint('/api/folders/docs/access', () => ({ ok: exists }))
+    const save = (owner: string) =>
+      localStorage.setItem('tray-folder', JSON.stringify({ id: 'docs', name: 'Docs', root: owner }))
+    const drop = (w: Awaited<ReturnType<typeof mountTray>>) =>
+      w.find('main').trigger('drop', {
+        dataTransfer: { items: [], files: [new File(['x'], 'a.txt')] },
+      })
+
+    beforeEach(() => {
+      root = 'root-id'
+      exists = true
+    })
+    afterEach(() => localStorage.removeItem('tray-folder'))
+
+    it('remembers it and uploads there', async () => {
+      save('root-id')
+      const w = await mountTray()
+      await vi.waitFor(() => expect(w.text()).toContain('Docs'))
+      await drop(w)
+      const { items } = useUploader()
+      await vi.waitFor(() => expect(items.value).toHaveLength(1))
+      expect(items.value[0]!.folderId).toBe('docs')
+    })
+
+    it('ignores one chosen by another account', async () => {
+      save('someone-else')
+      const w = await mountTray()
+      await vi.waitFor(() => expect(w.text()).toContain('My Drive'))
+      expect(w.text()).not.toContain('Docs')
+    })
+
+    it('uploads nothing, rather than elsewhere, once it is deleted', async () => {
+      save('root-id')
+      exists = false
+      const w = await mountTray()
+      await vi.waitFor(() => expect(w.text()).toContain('Docs'))
+      await drop(w)
+      await vi.waitFor(() => expect(w.text()).not.toContain('Docs'))
+      expect(useUploader().items.value).toHaveLength(0)
+      expect(localStorage.getItem('tray-folder')).toBeNull()
+    })
   })
 
   it('says so when the account has no drive', async () => {

@@ -54,6 +54,7 @@ function goHome() {
 
 <template>
   <NConfigProvider :theme="theme" :theme-overrides="themeOverrides" inline-theme-disabled>
+    <WindowControls />
     <div
       class="flex min-h-screen flex-col items-center justify-center gap-7 p-6 text-center"
       :style="{ backgroundColor: pageBg }"

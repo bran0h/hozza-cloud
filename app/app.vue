@@ -9,7 +9,10 @@ import {
 import { themeOverrides } from './theme'
 
 const mode = useThemeMode()
-const theme = computed(() => (mode.value === 'dark' ? darkTheme : null))
+const route = useRoute()
+// The desktop uploader hangs from the notch, which is black in either theme.
+const dark = computed(() => mode.value === 'dark' || route.path === '/tray')
+const theme = computed(() => (dark.value ? darkTheme : null))
 
 useHead({
   titleTemplate: (t) => (t ? `${t} · hozza cloud` : 'hozza cloud'),
@@ -18,7 +21,7 @@ useHead({
     // Tailwind's dark variant reads this class. Driving it from the same cookie
     // naive-ui uses keeps the two from disagreeing — and setting it during SSR
     // means no flash of the wrong theme before hydration.
-    class: computed(() => (mode.value === 'dark' ? 'dark' : '')),
+    class: computed(() => (dark.value ? 'dark' : '')),
   },
 })
 </script>
@@ -37,7 +40,8 @@ useHead({
     -->
     <NDialogProvider>
       <NNotificationProvider>
-        <NMessageProvider>
+        <!-- Below the notch in the desktop uploader, which sets `--notch`. -->
+        <NMessageProvider container-style="top: calc(var(--notch, 0px) + 12px)">
           <WindowControls />
           <NuxtLayout>
             <NuxtPage />

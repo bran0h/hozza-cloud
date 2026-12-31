@@ -3,12 +3,12 @@
 //! Two windows onto cloud.hozza.dev, the full app and a small uploader under a
 //! menu bar icon. They share one cookie store, so signing in once covers both.
 //!
-//! The pages get no native API at all: there are no capabilities, so nothing
-//! served from the web can call into this process.
+//! The pages draw their own title bar, and the only native commands they may call
+//! are the ones that takes; see `allow_window_controls`.
 
-mod nav;
 #[cfg(target_os = "macos")]
-mod panel;
+mod macos;
+mod nav;
 
 use std::{
     collections::HashMap,
@@ -17,10 +17,12 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         Mutex,
     },
+    time::Duration,
 };
 
 use nav::Target;
 use tauri::{
+    ipc::CapabilityBuilder,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     utils::config::BackgroundThrottlingPolicy,
@@ -93,20 +95,28 @@ fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow> {
             .min_inner_size(420.0, 480.0)
     };
 
+    // Lets the page draw the title bar, but keeps what a frameless window would
+    // lose: rounded corners, the shadow and resizing by the edges.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    let builder = builder.initialization_script(format!("window.__HOZZA_WINDOW__ = \"{label}\""));
+
     let window = builder.build()?;
     #[cfg(target_os = "macos")]
-    if label == TRAY {
-        panel::convert(&window)?;
+    {
+        macos::hide_buttons(&window)?;
+        if label == TRAY {
+            macos::make_panel(&window)?;
+        }
     }
     let handle = window.clone();
     window.on_window_event(move |event| {
         // Closing hides, so uploads go on and the session stays warm.
         if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            let _ = handle.hide();
-            if handle.label() == MAIN {
-                show_in_dock(handle.app_handle(), false);
-            }
+            hide(&handle);
         }
     });
     Ok(window)
@@ -200,6 +210,47 @@ fn download(app: &AppHandle, url: Url) -> Result {
             }
         })
         .build()?;
+    Ok(())
+}
+
+fn hide(window: &WebviewWindow) {
+    // Hidden while in full screen, a window leaves an empty black Space behind.
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+        let window = window.clone();
+        std::thread::spawn(move || {
+            // macOS ignores the request until its animation is over.
+            std::thread::sleep(Duration::from_secs(1));
+            hide(&window);
+        });
+        return;
+    }
+    let _ = window.hide();
+    if window.label() == MAIN {
+        show_in_dock(window.app_handle(), false);
+    }
+}
+
+/// Lets our own site, and nothing else, move and close the two windows.
+fn allow_window_controls(app: &AppHandle) -> Result {
+    let site = app.state::<State>().base.join("/*")?;
+    let capability = [
+        "close",
+        "minimize",
+        "is-fullscreen",
+        "set-fullscreen",
+        "start-dragging",
+        "internal-toggle-maximize",
+    ]
+    .iter()
+    .fold(
+        CapabilityBuilder::new("window-controls")
+            .local(false)
+            .remote(site.into())
+            .windows([MAIN, TRAY]),
+        |capability, name| capability.permission(format!("core:window:allow-{name}")),
+    );
+    app.add_capability(capability)?;
     Ok(())
 }
 
@@ -317,6 +368,8 @@ fn main() {
             downloads: Mutex::default(),
         })
         .setup(|app| {
+            allow_window_controls(app.handle())?;
+
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {

@@ -38,6 +38,7 @@ useHead({
     <NDialogProvider>
       <NNotificationProvider>
         <NMessageProvider>
+          <WindowControls />
           <NuxtLayout>
             <NuxtPage />
           </NuxtLayout>

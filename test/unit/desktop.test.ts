@@ -4,6 +4,7 @@ import { registerEndpoint, mountSuspended } from '@nuxt/test-utils/runtime'
 import { NMessageProvider } from 'naive-ui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
+import WindowControls from '~/components/WindowControls.vue'
 import Tray from '~/pages/tray.vue'
 import { useUploader } from '~/composables/useUploader'
 import { batchProgress } from '~/utils/batchProgress'
@@ -49,6 +50,58 @@ describe('batchProgress', () => {
   it('never says 100 before the end, and survives empty files', () => {
     expect(batchProgress([item('finalising', 100, 10)])).toBe(99)
     expect(batchProgress([item('queued', 0, 0)])).toBe(0)
+  })
+})
+
+describe('the window controls', () => {
+  const calls: Array<[string, unknown]> = []
+  const labels = (w: Awaited<ReturnType<typeof mountSuspended>>) =>
+    w.findAll('button').map((b) => b.attributes('aria-label'))
+
+  beforeEach(() => {
+    calls.length = 0
+    vi.stubGlobal('__TAURI_INTERNALS__', {
+      invoke: async (cmd: string, args: unknown) => {
+        calls.push([cmd, args])
+        return cmd.endsWith('is_fullscreen') ? false : undefined
+      },
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('are not there in a browser', async () => {
+    expect(labels(await mountSuspended(WindowControls))).toEqual([])
+  })
+
+  it('are not doubled in app 0.1, which has a native title bar', async () => {
+    vi.stubGlobal('__HOZZA_DESKTOP__', true)
+    expect(labels(await mountSuspended(WindowControls))).toEqual([])
+  })
+
+  it('close, minimize and fill the screen in the main window', async () => {
+    vi.stubGlobal('__HOZZA_WINDOW__', 'main')
+    const w = await mountSuspended(WindowControls)
+    expect(labels(w)).toEqual(['Close', 'Minimize', 'Full screen'])
+    for (const b of w.findAll('button')) await b.trigger('click')
+    await vi.waitFor(() =>
+      expect(calls).toEqual([
+        ['plugin:window|close', undefined],
+        ['plugin:window|minimize', undefined],
+        ['plugin:window|is_fullscreen', undefined],
+        ['plugin:window|set_fullscreen', { value: true }],
+      ]),
+    )
+  })
+
+  it('only close the uploader', async () => {
+    vi.stubGlobal('__HOZZA_WINDOW__', 'tray')
+    expect(labels(await mountSuspended(WindowControls))).toEqual(['Close'])
+  })
+
+  it('call nothing that the app does not allow', () => {
+    const allowed = read('desktop/src-tauri/src/main.rs')
+    for (const cmd of ['close', 'minimize', 'is-fullscreen', 'set-fullscreen'])
+      expect(allowed).toContain(`"${cmd}"`)
   })
 })
 

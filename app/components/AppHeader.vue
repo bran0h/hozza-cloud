@@ -4,6 +4,8 @@ import { NLayoutHeader } from 'naive-ui'
 withDefaults(defineProps<{ home?: string | null }>(), { home: '/' })
 
 const mode = useThemeMode()
+// In the desktop app this doubles as the title bar.
+const frameless = useFramelessWindow()
 
 /*
  * Matches the flat background baked into the logo PNGs, so the artwork sits on
@@ -24,7 +26,8 @@ const headerBg = computed(() => (mode.value === 'dark' ? '#131418' : '#f5f5f5'))
   <NLayoutHeader
     bordered
     class="flex h-14 items-center px-5 max-[720px]:px-3"
-    :style="{ backgroundColor: headerBg }"
+    :data-tauri-drag-region="frameless ? 'deep' : undefined"
+    :style="{ backgroundColor: headerBg, paddingLeft: frameless ? '96px' : undefined }"
   >
     <div class="flex w-full min-w-0 items-center justify-between gap-3">
       <NuxtLink v-if="home" :to="home" aria-label="Go home">

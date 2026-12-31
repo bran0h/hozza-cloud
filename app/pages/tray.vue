@@ -11,6 +11,7 @@ import { type Collected, entriesFromDrop, entriesFromInput } from '~/utils/direc
  */
 definePageMeta({ layout: false })
 
+const frameless = useFramelessWindow()
 const { items, problems, reportSkipped } = useUploader()
 const { preparing, uploadEntries } = useEntryUpload()
 
@@ -136,6 +137,7 @@ function onPicked(e: Event) {
 <template>
   <main
     class="flex h-screen flex-col p-3 select-none"
+    :class="frameless && 'pt-8'"
     @dragenter.prevent="onDragEnter"
     @dragleave.prevent="onDragLeave"
     @dragover.prevent

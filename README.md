@@ -111,8 +111,9 @@ pnpm build    # .app and .dmg in src-tauri/target/release/bundle
 ```
 
 It is a thin shell. The pages come from cloud.hozza.dev, so most changes reach it
-with a normal deploy, and they get no access to native APIs. Progress travels
-through the page title instead.
+with a normal deploy. They draw the title bar themselves (`WindowControls.vue`) and
+may only call the window commands that takes. Upload progress travels through the
+page title.
 
 Google refuses to sign in inside an embedded webview, so that happens in the
 system browser, which returns to `/desktop/callback` and from there to the app

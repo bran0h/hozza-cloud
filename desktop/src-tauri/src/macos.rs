@@ -1,6 +1,7 @@
-//! Turns the uploader into a panel, which can open over other apps' full screen.
+//! What Tauri has no setting for: windows without native buttons, and an uploader
+//! that opens over other apps' full screen.
 //!
-//! macOS keeps the ordinary windows of an app with a Dock icon out of another
+//! For the latter it is turned into a panel. macOS keeps the ordinary windows of an app with a Dock icon out of another
 //! app's full-screen Space. A non-activating panel is let in, and it takes clicks
 //! and drops without pulling the user out of what they were doing.
 
@@ -10,8 +11,26 @@ use objc2::{
     runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel},
     sel, ClassType,
 };
-use objc2_app_kit::{NSPanel, NSWindowCollectionBehavior, NSWindowStyleMask};
+use objc2_app_kit::{
+    NSPanel, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask,
+};
 use tauri::WebviewWindow;
+
+/// Hides the traffic lights; the page has buttons of its own.
+pub fn hide_buttons(window: &WebviewWindow) -> tauri::Result<()> {
+    // SAFETY: a live NSWindow, as Tauri just handed it out.
+    let window = unsafe { &*window.ns_window()?.cast::<NSWindow>() };
+    for button in [
+        NSWindowButton::CloseButton,
+        NSWindowButton::MiniaturizeButton,
+        NSWindowButton::ZoomButton,
+    ] {
+        if let Some(button) = window.standardWindowButton(button) {
+            button.setHidden(true);
+        }
+    }
+    Ok(())
+}
 
 extern "C-unwind" fn yes(_: &AnyObject, _: Sel) -> Bool {
     Bool::YES
@@ -50,7 +69,7 @@ fn panel_class(size: usize) -> Option<&'static AnyClass> {
 ///
 /// If the class cannot be made, the window stays an ordinary one. It then works
 /// everywhere but over full screen.
-pub fn convert(window: &WebviewWindow) -> tauri::Result<()> {
+pub fn make_panel(window: &WebviewWindow) -> tauri::Result<()> {
     let ptr = window.ns_window()?;
     // SAFETY: a live NSWindow, as Tauri just handed it out.
     let object = unsafe { &*ptr.cast::<AnyObject>() };

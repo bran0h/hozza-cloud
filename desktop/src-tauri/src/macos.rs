@@ -76,12 +76,12 @@ pub fn morph(window: &WebviewWindow, notch: (f64, f64), open: bool) -> tauri::Re
             animation.setTimingFunction(Some(&timing));
             vec![shape(0.0, 0.0), shape(1.0, 1.0)]
         } else {
-            // Down to the notch's width first and only then up, or the sides
-            // would be seen sliding in under it.
+            // In one move, but down to the notch's width slightly early, or the
+            // sides would be seen sliding in under it.
             (0..=24)
                 .map(|step| {
                     let t = f64::from(step) / 24.0;
-                    shape(narrowing(t), 1.0 - ease((t - 0.35) / 0.65))
+                    shape(narrowing(t), 1.0 - ease(t))
                 })
                 .collect()
         };
@@ -121,7 +121,7 @@ fn recede(page: &CALayer, width: f64, (notch_width, notch_height): (f64, f64), f
     );
     let scale = |t| 1.0 - (1.0 - notch_width / width) * (1.0 - narrowing(t));
     let tracks: [(&NSString, &dyn Fn(f64) -> f64); 4] = [
-        (ns_string!("opacity"), &|t| 1.0 - ease(t / 0.45)),
+        (ns_string!("opacity"), &|t| 1.0 - ease(t / 0.6)),
         (ns_string!("transform.scale"), &scale),
         (ns_string!("transform.translation.x"), &|t| {
             from_anchor.0 * (1.0 - scale(t))
@@ -148,7 +148,7 @@ fn recede(page: &CALayer, width: f64, (notch_width, notch_height): (f64, f64), f
 
 /// How wide the closing uploader still is, from 1 to 0, at this point in time.
 fn narrowing(t: f64) -> f64 {
-    1.0 - ease(t / 0.5)
+    1.0 - ease(t / 0.8)
 }
 
 fn ease(t: f64) -> f64 {

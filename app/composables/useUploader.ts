@@ -94,8 +94,24 @@ const MAX_CONCURRENT = 3
  */
 let hydrated = false
 
+/**
+ * The request in flight for each item, so it can be aborted.
+ *
+ * Module scope, not one map per `useUploader()` call: the page that enqueues and
+ * the queue panel that cancels are different callers. With a map each, Cancel
+ * looked in an empty one, and the file kept uploading behind a "Cancelled" label.
+ * Client-only in practice, since nothing uploads during SSR.
+ */
+const controllers = new Map<string, XMLHttpRequest>()
+
 export function useUploader() {
-  const items = useState<UploadItem[]>('upload-queue', () => [])
+  /*
+   * Shallow: entries are always replaced whole, never edited in place, so deep
+   * reactivity buys nothing. It cost plenty, though. Every filter over the queue
+   * went through a proxy per field per item, and a folder upload is thousands of
+   * items filtered on every state change.
+   */
+  const items = useState<UploadItem[]>('upload-queue', () => shallowRef([]))
   const skipped = useState<UploadProblem[]>('upload-skipped', () => [])
   /**
    * Failures from earlier page loads, read back from localStorage.
@@ -105,7 +121,6 @@ export function useUploader() {
    * actually retry them.
    */
   const logged = useState<LoggedFailure[]>('upload-failure-log', () => [])
-  const controllers = new Map<string, XMLHttpRequest>()
 
   // One read per page load, on the client only — `useState` survives navigation
   // but not a reload, and localStorage does not exist on the server.
@@ -264,8 +279,26 @@ export function useUploader() {
     await Promise.all(next.map(run))
   }
 
+  /**
+   * Replaces one entry. The array is replaced too, since `items` is shallow.
+   *
+   * A cancelled item stays cancelled. `run()` may be between two awaits when
+   * the cancel arrives, and its next patch would bring the item back to life.
+   */
   function patch(id: string, p: Partial<UploadItem>) {
-    items.value = items.value.map((i) => (i.id === id ? { ...i, ...p } : i))
+    const at = items.value.findIndex((i) => i.id === id)
+    const item = items.value[at]
+    if (!item || item.state === 'cancelled') return
+    // XHR reports progress far more often than the whole percent changes.
+    if ((Object.keys(p) as Array<keyof UploadItem>).every((k) => item[k] === p[k])) return
+    const next = items.value.slice()
+    next[at] = { ...item, ...p }
+    items.value = next
+  }
+
+  /** Stops `run()` at the next step once the item has been cancelled. */
+  function assertLive(id: string) {
+    if (current(id)?.state === 'cancelled') throw new Error('Cancelled')
   }
 
   /** The item as it stands now — `patch()` replaces objects, so a captured one goes stale. */
@@ -305,6 +338,7 @@ export function useUploader() {
               body: { name: item.file.name, sizeBytes: item.file.size, mimeType: item.file.type },
             })
         fileId = ticket.fileId
+        assertLive(item.id)
         patch(item.id, { fileId })
       }
 
@@ -331,6 +365,7 @@ export function useUploader() {
 
       // 3. the bytes, straight to R2 — in one PUT, or in parts for a big file.
       // Skipped on a finalise-only retry: they are already in the bucket.
+      assertLive(item.id)
       if (ticket) {
         patch(item.id, { state: 'uploading' })
 
@@ -362,6 +397,7 @@ export function useUploader() {
       }
 
       // 5. server verifies the object landed, then flips the row to ready
+      assertLive(item.id)
       patch(item.id, { state: 'finalising', progress: 100 })
       const completePath = item.shareToken
         ? `/api/share/${item.shareToken}/files/${fileId}/complete`
@@ -459,6 +495,7 @@ export function useUploader() {
     const total = item.file.size
 
     for (const part of plan.parts) {
+      assertLive(item.id)
       const start = (part.partNumber - 1) * plan.partSize
       const chunk = item.file.slice(start, Math.min(start + plan.partSize, total))
 

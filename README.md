@@ -99,8 +99,9 @@ escaping it.
 
 `desktop/` is a Tauri app for macOS: the site in a window of its own, plus a menu
 bar icon that opens a small uploader (`/tray`). Whatever is dropped there goes to
-the root of My Drive. The uploader stays open until the icon is clicked again,
-since picking up a file in Finder takes the focus away from it.
+My Drive, or to a folder chosen in the uploader. It stays open until the icon is
+clicked again, since picking up a file in Finder takes the focus away from it,
+and it opens over other apps' full screen too.
 
 ```bash
 cd desktop && pnpm install

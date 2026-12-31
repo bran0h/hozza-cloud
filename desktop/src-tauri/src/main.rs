@@ -7,6 +7,8 @@
 //! served from the web can call into this process.
 
 mod nav;
+#[cfg(target_os = "macos")]
+mod panel;
 
 use std::{
     collections::HashMap,
@@ -92,6 +94,10 @@ fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow> {
     };
 
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    if label == TRAY {
+        panel::convert(&window)?;
+    }
     let handle = window.clone();
     window.on_window_event(move |event| {
         // Closing hides, so uploads go on and the session stays warm.
@@ -221,9 +227,17 @@ fn show(window: &WebviewWindow) -> Result {
         window.navigate(base.join(home(window.label()))?)?;
     }
 
+    bring_up(window)
+}
+
+fn bring_up(window: &WebviewWindow) -> Result {
     window.show()?;
-    window.unminimize()?;
-    window.set_focus()?;
+    // Focusing activates the app, and macOS would leave a full-screen Space for
+    // the main window. The uploader panel takes the keyboard without that.
+    if window.label() == MAIN || cfg!(not(target_os = "macos")) {
+        window.unminimize()?;
+        window.set_focus()?;
+    }
     Ok(())
 }
 
@@ -290,9 +304,7 @@ fn finish_sign_in(app: &AppHandle, link: &Url) -> Result {
         .append_pair("code", &code)
         .append_pair("next", home(&label));
     window.navigate(url)?;
-    window.show()?;
-    window.set_focus()?;
-    Ok(())
+    bring_up(&window)
 }
 
 fn main() {

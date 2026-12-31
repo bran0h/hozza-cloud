@@ -32,7 +32,8 @@ DATABASE_URL=postgresql://postgres:pw@localhost:55432/postgres pnpm db:migrate
 DATABASE_URL=postgresql://postgres:pw@localhost:55432/postgres pnpm db:seed
 ```
 
-Insert fixtures (`owner@example.com`, `friend@example.com`, `nobody@example.com`,
+Insert `admin@example.com` and `admin2@example.com` into `public.admin_emails` and create
+both accounts, insert the other fixtures (`owner@example.com`, `friend@example.com`, `nobody@example.com`,
 a `Photos` folder with a `Summer` child, and an upload share to friend), then:
 
 ```bash

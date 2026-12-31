@@ -9,14 +9,12 @@ import { type Kysely, sql } from 'kysely'
  */
 export async function run(db: Kysely<any>): Promise<void> {
   await sql`
-    insert into public.profiles (id, email, full_name, avatar_url, role)
+    insert into public.profiles (id, email, full_name, avatar_url)
     select
       u.id,
       u.email,
       coalesce(u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name'),
-      coalesce(u.raw_user_meta_data ->> 'avatar_url', u.raw_user_meta_data ->> 'picture'),
-      case when exists (select 1 from public.admin_emails a where a.email = u.email)
-           then 'admin'::user_role else 'user'::user_role end
+      coalesce(u.raw_user_meta_data ->> 'avatar_url', u.raw_user_meta_data ->> 'picture')
       from auth.users u
      where u.email is not null
        and not exists (select 1 from public.profiles p where p.id = u.id)

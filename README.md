@@ -37,9 +37,7 @@ pnpm db:seed        # idempotent — safe on every deploy
 pnpm db:status      # what is applied, what is pending
 ```
 
-The two admin emails in `database/seeders/01_admin_emails.ts` are granted
-`admin` automatically the first time they sign in with Google. Adding another
-admin later is a line in that file plus `pnpm db:seed`.
+Admins are made at auth.hozza.dev, also before their first sign-in.
 
 ### Cloudflare R2
 
@@ -400,8 +398,8 @@ rule is the database function `has_role()`, so it is asked, never re-implemented
 - Sharing a folder with an email gives that person the `cloud` role (now, or at their
   first sign-in), since they could not open the app otherwise.
 - The admin panel shows roles but does not edit them; quotas are still edited here.
-- `admin_emails` only decides who becomes an admin when an account is _created_.
-  Seeders no longer re-promote on every deploy.
+- Admins too are made there and nowhere else. The table `admin_emails` is left from
+  before that: the sign-up trigger still reads it, but nothing fills it any more.
 
 Until the roles migration (in the auth project) has been applied, `has_role()` does not
 exist and the old rule applies, so deploying before migrating changes nothing.

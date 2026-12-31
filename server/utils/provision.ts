@@ -12,7 +12,7 @@ import type { CurrentUser } from './auth'
  *
  * Also used by the access check: roles live on the profile, so an account without
  * one cannot hold any and would be turned away before anything could heal it.
- * Allowlisted emails become admins on creation.
+ * Roles given to the email at auth.hozza.dev are added by the database on insert.
  */
 export async function ensureProfile(event: H3Event, user: CurrentUser): Promise<boolean> {
   const db = adminDb(event)
@@ -30,19 +30,12 @@ export async function ensureProfile(event: H3Event, user: CurrentUser): Promise<
   const { data: profile } = await db.from('profiles').select('id').eq('id', user.id).maybeSingle()
   if (profile) return false
 
-  const { data: listed } = await db
-    .from('admin_emails')
-    .select('email')
-    .eq('email', user.email)
-    .maybeSingle()
-
   const meta = (user.claims.user_metadata ?? {}) as Record<string, string>
   const { error } = await db.from('profiles').insert({
     id: user.id,
     email: user.email,
     full_name: meta.full_name ?? meta.name ?? null,
     avatar_url: meta.avatar_url ?? meta.picture ?? null,
-    role: listed ? 'admin' : 'user',
   })
   // 23505 means another in-flight request won the race — that is fine.
   if (error && error.code !== '23505') {

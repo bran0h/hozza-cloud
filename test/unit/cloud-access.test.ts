@@ -207,7 +207,6 @@ describe('the admin panel', () => {
   const patch = codeOf(read('server/api/admin/users/[id].patch.ts'))
   const list = codeOf(read('server/api/admin/users/index.get.ts'))
   const page = codeOf(read('app/pages/admin/index.vue'))
-  const seeder = codeOf(read('database/seeders/01_admin_emails.ts'))
 
   it('no longer edits roles: they are managed at auth.hozza.dev', () => {
     expect(patch).not.toMatch(/\brole\b/)
@@ -220,9 +219,10 @@ describe('the admin panel', () => {
     expect(list).toMatch(/roles/)
   })
 
-  it('stops re-promoting admins on every deploy', () => {
-    // It would quietly undo an admin removed at auth.hozza.dev.
-    expect(seeder).not.toMatch(/update public\.profiles/)
-    expect(seeder).toMatch(/insert into public\.admin_emails/)
+  it('makes nobody an admin: that happens at auth.hozza.dev only', () => {
+    const provision = codeOf(read('server/utils/provision.ts'))
+    const backfill = codeOf(read('database/seeders/04_backfill_users.ts'))
+    for (const code of [provision, backfill]) expect(code).not.toMatch(/admin_emails/)
+    expect(provision).not.toMatch(/\brole:/)
   })
 })

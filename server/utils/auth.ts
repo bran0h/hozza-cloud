@@ -55,7 +55,7 @@ export async function hasCloudAccess(event: H3Event): Promise<boolean> {
       let allowed = error ? true : data === true
 
       // No profile means no roles: heal it, as ensureProvisioned would later, and ask again.
-      // An allowlisted email becomes an admin on creation, so it gets in.
+      // Creating it adds the roles given to the email at auth.hozza.dev beforehand.
       if (!allowed) {
         const created = await ensureProfile(event, user).catch(() => false)
         if (created) {

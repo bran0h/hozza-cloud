@@ -26,7 +26,7 @@ interface, and a project-local Adonis-style migration system for schema control.
 | 10  | Supabase RLS                                         | §5.6                                            |
 | 11  | Adonis-like migration system in-project              | §10                                             |
 
-**Admins seeded:** `admin2@example.com`, `admin@example.com`
+**Admins seeded:** at auth.hozza.dev
 
 ---
 
@@ -1244,7 +1244,6 @@ database/
 │   └── …
 └── seeders/
     ├── index.ts
-    ├── 01_admin_emails.ts
     └── 02_file_type_icons.ts
 ```
 

@@ -3,6 +3,7 @@ import { NButton, NModal, NSpin, NText, useMessage } from 'naive-ui'
 import FolderBrowser from '~/components/move/FolderBrowser.vue'
 import type { PickedFolder } from '~/components/move/FolderBrowser.vue'
 import { batchProgress } from '~/utils/batchProgress'
+import { framelessWindow, windowCommand } from '~/utils/desktop'
 import { type Collected, entriesFromDrop, entriesFromInput } from '~/utils/directoryUpload'
 
 /**
@@ -11,7 +12,6 @@ import { type Collected, entriesFromDrop, entriesFromInput } from '~/utils/direc
  */
 definePageMeta({ layout: false })
 
-const frameless = useFramelessWindow()
 const { items, problems, reportSkipped } = useUploader()
 const { preparing, uploadEntries } = useEntryUpload()
 
@@ -93,8 +93,24 @@ async function destination(): Promise<string | null> {
 function recheck() {
   if (progress.value === null) void refresh()
 }
-onMounted(() => window.addEventListener('focus', recheck))
-onBeforeUnmount(() => window.removeEventListener('focus', recheck))
+function closeWindow() {
+  // The window only hides, and a button left focused would greet the next opening.
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  if (framelessWindow() === 'tray') void windowCommand('close')
+}
+
+// There is no close button. An open dialog takes Escape for itself.
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && !choosing.value) closeWindow()
+}
+onMounted(() => {
+  window.addEventListener('focus', recheck)
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', recheck)
+  window.removeEventListener('keydown', onKeydown)
+})
 
 async function upload({ entries, skipped }: Collected) {
   reportSkipped(skipped)
@@ -136,13 +152,13 @@ function onPicked(e: Event) {
 
 <template>
   <main
-    class="flex h-screen flex-col p-3 select-none"
-    :class="frameless && 'pt-8'"
+    class="flex h-screen flex-col bg-black px-3 pt-[calc(var(--notch,0px)+12px)] pb-3 select-none"
     @dragenter.prevent="onDragEnter"
     @dragleave.prevent="onDragLeave"
     @dragover.prevent
     @drop.prevent="onDrop"
   >
+    <!-- The desktop app sets `--notch`: how much of the top the notch hides. -->
     <section
       class="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-4 text-center transition-colors"
       :class="[
@@ -165,7 +181,19 @@ function onPicked(e: Event) {
         <NText class="text-[15px] font-medium">
           {{ dragging ? 'Drop to upload' : 'Drop files or folders here' }}
         </NText>
-        <NButton size="small" @click="fileInput?.click()">Choose files</NButton>
+        <div class="flex gap-2">
+          <NButton size="small" @click="fileInput?.click()">Choose files</NButton>
+          <!-- The desktop app opens this link in its main window. -->
+          <NButton
+            size="small"
+            tag="a"
+            :href="folder ? `/drive/${folder.id}` : '/drive'"
+            target="_blank"
+            @click="closeWindow"
+          >
+            Open explorer
+          </NButton>
+        </div>
         <button
           type="button"
           class="flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-[rgb(128_128_128/12%)]"

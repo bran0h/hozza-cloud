@@ -17,7 +17,11 @@ tauri-plugin-opener = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSPanel", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSGeometry", "NSString"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "objc2"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGPath"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-quartz-core", "NSAccessibility", "NSButton", "NSColor", "NSControl", "NSPanel", "NSResponder", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
 
 [profile.release]
 codegen-units = 1

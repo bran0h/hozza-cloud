@@ -101,7 +101,8 @@ escaping it.
 bar icon that opens a small uploader (`/tray`). Whatever is dropped there goes to
 My Drive, or to a folder chosen in the uploader. It stays open until the icon is
 clicked again, since picking up a file in Finder takes the focus away from it,
-and it opens over other apps' full screen too.
+and it opens over other apps' full screen too. On a display with a notch it grows
+out of that. Escape closes it as well.
 
 ```bash
 cd desktop && pnpm install

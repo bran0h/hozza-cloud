@@ -93,9 +93,16 @@ describe('the window controls', () => {
     )
   })
 
-  it('only close the uploader', async () => {
+  it('are left out of the uploader, which closes on Escape', async () => {
     vi.stubGlobal('__HOZZA_WINDOW__', 'tray')
-    expect(labels(await mountSuspended(WindowControls))).toEqual(['Close'])
+    expect(labels(await mountSuspended(WindowControls))).toEqual([])
+
+    const w = await mountSuspended({
+      render: () => h(NMessageProvider, null, { default: () => h(Tray) }),
+    })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(calls).toEqual([['plugin:window|close', undefined]])
+    w.unmount()
   })
 
   it('call nothing that the app does not allow', () => {
@@ -150,6 +157,15 @@ describe('the menu bar window', () => {
       const { items } = useUploader()
       await vi.waitFor(() => expect(items.value).toHaveLength(1))
       expect(items.value[0]!.folderId).toBe('docs')
+    })
+
+    it('opens it in the main window', async () => {
+      save('root-id')
+      const w = await mountTray()
+      await vi.waitFor(() =>
+        expect(w.find('a[target=_blank]').attributes('href')).toBe('/drive/docs'),
+      )
+      expect(w.find('a[target=_blank]').text()).toBe('Open explorer')
     })
 
     it('ignores one chosen by another account', async () => {

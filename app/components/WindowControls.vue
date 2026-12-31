@@ -1,13 +1,23 @@
 <script setup lang="ts">
-import { windowCommand } from '~/utils/desktop'
+import { framelessWindow, windowCommand } from '~/utils/desktop'
 
 /**
  * Title bar of the desktop app: buttons, and a strip to drag the window by.
  *
  * Rendered once above every page, so none of them can leave a window that will
  * not close. On pages with the app header, the header is draggable as well.
+ *
+ * The uploader has none of this: its menu bar icon opens and closes it.
  */
 const kind = useFramelessWindow()
+
+// How the uploader opens a folder here. Loading the page anew would do as well,
+// but it would cancel the uploads running in this window.
+const router = useRouter()
+onMounted(() => {
+  if (framelessWindow() === 'main')
+    (window as any).__HOZZA_OPEN__ = (path: string) => router.push(path)
+})
 
 async function toggleFullscreen() {
   const on = await windowCommand<boolean>('is_fullscreen')
@@ -24,24 +34,15 @@ const BUTTONS = [
   { label: 'Minimize', hover: '#febc2e', path: 'M3.5 7h7', run: () => windowCommand('minimize') },
   { label: 'Full screen', hover: '#28c840', path: 'M7 3.5v7M3.5 7h7', run: toggleFullscreen },
 ]
-// The uploader has a fixed size and hides under its icon; closing is all it needs.
-const buttons = computed(() => (kind.value === 'tray' ? BUTTONS.slice(0, 1) : BUTTONS))
 </script>
 
 <template>
-  <template v-if="kind">
-    <!-- In the main window it ends where the header's buttons begin. -->
-    <div
-      data-tauri-drag-region
-      class="fixed inset-x-0 top-0 z-[6000]"
-      :class="kind === 'tray' ? 'h-8' : 'h-3.5'"
-    />
-    <div
-      class="group fixed z-[6001] flex gap-2"
-      :class="kind === 'tray' ? 'top-[9px] left-3' : 'top-[21px] left-5'"
-    >
+  <template v-if="kind === 'main'">
+    <!-- Ends where the header's buttons begin. -->
+    <div data-tauri-drag-region class="fixed inset-x-0 top-0 z-[6000] h-3.5" />
+    <div class="group fixed top-[21px] left-5 z-[6001] flex gap-2">
       <button
-        v-for="b in buttons"
+        v-for="b in BUTTONS"
         :key="b.label"
         type="button"
         class="window-button"

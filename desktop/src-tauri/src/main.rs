@@ -14,7 +14,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex,
     },
     time::Duration,
@@ -35,7 +35,10 @@ use tauri_plugin_opener::OpenerExt;
 
 const MAIN: &str = "main";
 const TRAY: &str = "tray";
-const TRAY_SIZE: (f64, f64) = (360.0, 480.0);
+const TRAY_SIZE: (f64, f64) = (360.0, 440.0);
+/// What the uploader grows out of on a display without a notch: a slit under the
+/// menu bar.
+const NO_NOTCH: (f64, f64) = (100.0, 0.0);
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -45,6 +48,10 @@ struct State {
     signing_in: Mutex<Option<String>>,
     /// Where each running download is going; macOS does not say so at the end.
     downloads: Mutex<HashMap<Url, PathBuf>>,
+    /// Whether the uploader is open or opening. It stays visible while it closes.
+    uploader_open: AtomicBool,
+    /// Width and height of the notch it hangs from.
+    notch: Mutex<(f64, f64)>,
 }
 
 fn base_url() -> Url {
@@ -82,6 +89,10 @@ fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow> {
             .always_on_top(true)
             .visible_on_all_workspaces(true)
             .skip_taskbar(true)
+            .decorations(false)
+            .on_page_load(|window, _| clear_notch(&window))
+            // As black as the notch, also before the page has loaded.
+            .background_color(tauri::window::Color(0, 0, 0, 255))
             // Keep uploading at full speed while hidden.
             .background_throttling(BackgroundThrottlingPolicy::Disabled)
             .on_document_title_changed(|window, title| {
@@ -98,17 +109,22 @@ fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow> {
     // Lets the page draw the title bar, but keeps what a frameless window would
     // lose: rounded corners, the shadow and resizing by the edges.
     #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
+    let builder = if label == TRAY {
+        builder
+    } else {
+        builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+    };
     let builder = builder.initialization_script(format!("window.__HOZZA_WINDOW__ = \"{label}\""));
 
     let window = builder.build()?;
     #[cfg(target_os = "macos")]
     {
-        macos::hide_buttons(&window)?;
         if label == TRAY {
             macos::make_panel(&window)?;
+        } else {
+            macos::hide_buttons(&window)?;
         }
     }
     let handle = window.clone();
@@ -183,9 +199,8 @@ fn open_link(app: &AppHandle, url: Url) {
         Target::App => {
             if let Some(url) = nav::as_download(&url) {
                 let _ = download(app, url);
-            } else if let Ok(main) = window(app, MAIN) {
-                let _ = main.navigate(url);
-                let _ = show(&main);
+            } else {
+                let _ = open_in_main(app, url);
             }
         }
         Target::Browser | Target::SignIn => {
@@ -193,6 +208,24 @@ fn open_link(app: &AppHandle, url: Url) {
         }
         Target::Blocked => {}
     }
+}
+
+fn open_in_main(app: &AppHandle, url: Url) -> Result {
+    let Some(main) = app.get_webview_window(MAIN) else {
+        let main = window(app, MAIN)?;
+        main.navigate(url)?;
+        return show(&main);
+    };
+    // Through the page's own router: loading a page would cancel its uploads.
+    let path = serde_json::to_string(&match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_owned(),
+    })?;
+    let url = serde_json::to_string(url.as_str())?;
+    main.eval(format!(
+        "window.__HOZZA_OPEN__ ? window.__HOZZA_OPEN__({path}) : location.assign({url})"
+    ))?;
+    show(&main)
 }
 
 /// Downloads in a hidden window of its own.
@@ -225,10 +258,54 @@ fn hide(window: &WebviewWindow) {
         });
         return;
     }
-    let _ = window.hide();
-    if window.label() == MAIN {
-        show_in_dock(window.app_handle(), false);
+    if window.label() == TRAY {
+        return close_uploader(window);
     }
+    let _ = window.hide();
+    show_in_dock(window.app_handle(), false);
+}
+
+fn close_uploader(window: &WebviewWindow) {
+    let state = window.state::<State>();
+    if !state.uploader_open.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    morph(window, false);
+    let window = window.clone();
+    std::thread::spawn(move || {
+        #[cfg(target_os = "macos")]
+        std::thread::sleep(Duration::from_secs_f64(macos::CLOSING));
+        // Unless it was opened again in the meantime.
+        if !window
+            .state::<State>()
+            .uploader_open
+            .load(Ordering::Relaxed)
+        {
+            let _ = window.hide();
+        }
+    });
+}
+
+/// Animates the uploader out of the notch or back into it.
+fn morph(window: &WebviewWindow, open: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let notch = *window.state::<State>().notch.lock().unwrap();
+        let handle = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            let _ = macos::morph(&handle, notch, open);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, open);
+}
+
+/// Tells the uploader's page how much of its top the notch hides.
+fn clear_notch(window: &WebviewWindow) {
+    let (_, height) = *window.state::<State>().notch.lock().unwrap();
+    let _ = window.eval(format!(
+        "document.documentElement.style.setProperty('--notch', '{height}px')"
+    ));
 }
 
 /// Lets our own site, and nothing else, move and close the two windows.
@@ -282,6 +359,12 @@ fn show(window: &WebviewWindow) -> Result {
 }
 
 fn bring_up(window: &WebviewWindow) -> Result {
+    if window.label() == TRAY {
+        let state = window.state::<State>();
+        if !state.uploader_open.swap(true, Ordering::Relaxed) {
+            morph(window, true);
+        }
+    }
     window.show()?;
     // Focusing activates the app, and macOS would leave a full-screen Space for
     // the main window. The uploader panel takes the keyboard without that.
@@ -312,8 +395,8 @@ fn show_in_dock(app: &AppHandle, visible: bool) {
 
 fn toggle_uploader(app: &AppHandle, icon: Rect) -> Result {
     let uploader = window(app, TRAY)?;
-    if uploader.is_visible()? {
-        uploader.hide()?;
+    if app.state::<State>().uploader_open.load(Ordering::Relaxed) {
+        close_uploader(&uploader);
         return Ok(());
     }
 
@@ -331,8 +414,19 @@ fn toggle_uploader(app: &AppHandle, icon: Rect) -> Result {
         let origin: LogicalPosition<f64> = screen.position().to_logical(scale);
         let area: LogicalSize<f64> = screen.size().to_logical(scale);
         if nav::holds_icon(at.into(), size.height, origin.into(), area.into()) {
-            let x = nav::centre_under(at.x, size.width, TRAY_SIZE.0, origin.x, area.width);
-            uploader.set_position(LogicalPosition::new(x, at.y + size.height))?;
+            // Hanging from the notch where there is one, otherwise under the icon.
+            #[cfg(target_os = "macos")]
+            let notch = macos::notch(origin.x, area.width);
+            #[cfg(not(target_os = "macos"))]
+            let notch = None;
+            *app.state::<State>().notch.lock().unwrap() = notch.unwrap_or(NO_NOTCH);
+            clear_notch(&uploader);
+            let (x, width, y) = match notch {
+                Some(_) => (origin.x, area.width, origin.y),
+                None => (at.x, size.width, at.y + size.height),
+            };
+            let x = nav::centre_under(x, width, TRAY_SIZE.0, origin.x, area.width);
+            uploader.set_position(LogicalPosition::new(x, y))?;
             break;
         }
     }
@@ -361,11 +455,19 @@ fn finish_sign_in(app: &AppHandle, link: &Url) -> Result {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            // It would take over every click on a link that opens a new window,
+            // and those are for `open_link`.
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .manage(State {
             base: base_url(),
             signing_in: Mutex::default(),
             downloads: Mutex::default(),
+            uploader_open: AtomicBool::new(false),
+            notch: Mutex::new(NO_NOTCH),
         })
         .setup(|app| {
             allow_window_controls(app.handle())?;

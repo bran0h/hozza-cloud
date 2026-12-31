@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { NButton, NCard, NInput, NSpace, NSpin, NText } from 'naive-ui'
+import { isDesktopApp } from '~/utils/desktop'
 import { AUTH_TIMEOUT_MS, AUTH_UNAVAILABLE, withTimeout } from '~/utils/withTimeout'
 
 definePageMeta({ layout: false })
@@ -125,7 +126,9 @@ async function signIn() {
       supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${config.public.siteUrl || window.location.origin}/confirm`,
+          // The desktop app signs in through the system browser, because Google
+          // refuses embedded webviews. That browser then hands the code back.
+          redirectTo: `${config.public.siteUrl || window.location.origin}${isDesktopApp() ? '/desktop/callback' : '/confirm'}`,
           /*
            * Signing out clears our session, not Google's. Without an explicit
            * prompt Google sees its own session, silently reuses that account and
@@ -147,10 +150,10 @@ async function signIn() {
     return
   }
 
-  if (e) {
-    error.value = (e as { message?: string }).message ?? AUTH_UNAVAILABLE
-    loading.value = false
-  }
+  if (e) error.value = (e as { message?: string }).message ?? AUTH_UNAVAILABLE
+  // In a browser the page is on its way out and the spinner should stay. In the
+  // desktop app it stays put, and the button has to work a second time.
+  if (e || isDesktopApp()) loading.value = false
 }
 </script>
 

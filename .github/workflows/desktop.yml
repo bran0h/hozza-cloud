@@ -1,0 +1,105 @@
+# Raising the version in desktop/package.json on main builds and publishes a release.
+# A pull request that touches the app only proves that it still builds.
+name: desktop
+
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/package.json', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+# A newer push to a pull request replaces its build; a release is never cut short.
+concurrency:
+  group: desktop-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # On Linux, so that a version already released costs no macOS minutes.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="desktop-v$(jq -r .version desktop/package.json)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG is already released"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  macos:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      BUNDLE: src-tauri/target/universal-apple-darwin/release/bundle/dmg
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+      - name: Build
+        env:
+          # Releases only: notarizing every pull request would just be slow.
+          APPLE_CERTIFICATE: ${{ github.event_name != 'pull_request' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD
+            if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+              echo "::warning::No Apple certificate, macOS will block this build until the user allows it"
+              echo 'The app is not notarized. Allow the first launch in **System Settings → Privacy & Security → Open Anyway**.' > "$RUNNER_TEMP/unsigned.md"
+            fi
+          fi
+          pnpm build --target universal-apple-darwin
+          ls -lh "$BUNDLE"
+
+      - name: Publish the release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          {
+            echo 'For Apple Silicon and Intel, from macOS 13. Open the `.dmg` and drag Hozzacloud into Applications.'
+            echo
+            cat "$RUNNER_TEMP/unsigned.md" 2>/dev/null || true
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "$BUNDLE"/*.dmg --target "$GITHUB_SHA" \
+            --title "Hozzacloud for Mac ${TAG#desktop-v}" --notes-file "$RUNNER_TEMP/notes.md"

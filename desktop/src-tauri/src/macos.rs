@@ -18,9 +18,12 @@ use objc2_app_kit::{
     NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::CFRetained;
-use objc2_core_graphics::CGMutablePath;
-use objc2_foundation::{ns_string, NSArray, NSRect, NSSize};
-use objc2_quartz_core::{CAKeyframeAnimation, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer};
+use objc2_core_graphics::{CGColor, CGMutablePath};
+use objc2_foundation::{ns_string, NSArray, NSNumber, NSRect, NSSize, NSString};
+use objc2_quartz_core::{
+    kCAFillModeForwards, CAKeyframeAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction,
+    CAShapeLayer,
+};
 use tauri::WebviewWindow;
 
 /// Radius of the uploader's corners, and of the curves joining it to the notch.
@@ -78,7 +81,7 @@ pub fn morph(window: &WebviewWindow, notch: (f64, f64), open: bool) -> tauri::Re
             (0..=24)
                 .map(|step| {
                     let t = f64::from(step) / 24.0;
-                    shape(1.0 - ease(t / 0.5), 1.0 - ease((t - 0.35) / 0.65))
+                    shape(narrowing(t), 1.0 - ease((t - 0.35) / 0.65))
                 })
                 .collect()
         };
@@ -88,9 +91,64 @@ pub fn morph(window: &WebviewWindow, notch: (f64, f64), open: bool) -> tauri::Re
         animation.setDuration(if open { OPENING } else { CLOSING });
         mask.addAnimation_forKey(&animation, Some(ns_string!("morph")));
     }
+    if let Some(page) = view.subviews().firstObject().and_then(|page| page.layer()) {
+        page.removeAllAnimations();
+        if !open {
+            recede(&page, size.width, notch, view.isFlipped());
+        }
+    }
+    // Stays when the page fades.
+    layer.setBackgroundColor(Some(&CGColor::new_generic_gray(0.0, 1.0)));
     // SAFETY: the mask is new, so it is in no other layer tree.
     unsafe { layer.setMask(Some(&mask)) };
     Ok(())
+}
+
+/// Shrinks the page along with the closing uploader and fades it out, so that the
+/// narrowing sides do not cut it off. It stays that way until `morph` opens it.
+fn recede(page: &CALayer, width: f64, (notch_width, notch_height): (f64, f64), flipped: bool) {
+    // Scaling is around the anchor, but has to look like it is around the middle
+    // of the notch's lower edge.
+    let (bounds, anchor) = (page.bounds().size, page.anchorPoint());
+    let edge = if flipped {
+        notch_height
+    } else {
+        bounds.height - notch_height
+    };
+    let from_anchor = (
+        bounds.width * (0.5 - anchor.x),
+        edge - bounds.height * anchor.y,
+    );
+    let scale = |t| 1.0 - (1.0 - notch_width / width) * (1.0 - narrowing(t));
+    let tracks: [(&NSString, &dyn Fn(f64) -> f64); 4] = [
+        (ns_string!("opacity"), &|t| 1.0 - ease(t / 0.45)),
+        (ns_string!("transform.scale"), &scale),
+        (ns_string!("transform.translation.x"), &|t| {
+            from_anchor.0 * (1.0 - scale(t))
+        }),
+        (ns_string!("transform.translation.y"), &|t| {
+            from_anchor.1 * (1.0 - scale(t))
+        }),
+    ];
+    for (key, value) in tracks {
+        let steps: Vec<_> = (0..=24)
+            .map(|step| NSNumber::new_f64(value(f64::from(step) / 24.0)))
+            .collect();
+        let steps: Vec<&AnyObject> = steps.iter().map(|step| step.as_ref()).collect();
+        let animation = CAKeyframeAnimation::animationWithKeyPath(Some(key));
+        // SAFETY: all of these keys take numbers.
+        unsafe { animation.setValues(Some(&NSArray::from_slice(&steps))) };
+        animation.setDuration(CLOSING);
+        // SAFETY: a constant of the framework.
+        animation.setFillMode(unsafe { kCAFillModeForwards });
+        animation.setRemovedOnCompletion(false);
+        page.addAnimation_forKey(&animation, Some(key));
+    }
+}
+
+/// How wide the closing uploader still is, from 1 to 0, at this point in time.
+fn narrowing(t: f64) -> f64 {
+    1.0 - ease(t / 0.5)
 }
 
 fn ease(t: f64) -> f64 {
@@ -115,7 +173,8 @@ fn outline(
     let neck = notch_width / 2.0;
     let body = between(neck, middle, width);
     let bottom = between(notch_height, bounds.height, height);
-    let top = if (width, height) == (0.0, 0.0) {
+    // As narrow as the neck, the body has no top edge. Keep it clear of the bottom.
+    let top = if width == 0.0 {
         notch_height / 2.0
     } else {
         notch_height

@@ -95,6 +95,33 @@ directories. Existing folders are reused, so re-uploading merges rather than
 duplicating, and `../` segments are flattened into the target instead of
 escaping it.
 
+## Desktop app
+
+`desktop/` is a Tauri app for macOS: the site in a window of its own, plus a menu
+bar icon that opens a small uploader (`/tray`). Whatever is dropped there goes to
+the root of My Drive. The uploader stays open until the icon is clicked again,
+since picking up a file in Finder takes the focus away from it.
+
+```bash
+cd desktop && pnpm install
+pnpm dev      # against http://localhost:3000
+pnpm test
+pnpm build    # .app and .dmg in src-tauri/target/release/bundle
+```
+
+It is a thin shell. The pages come from cloud.hozza.dev, so most changes reach it
+with a normal deploy, and they get no access to native APIs. Progress travels
+through the page title instead.
+
+Google refuses to sign in inside an embedded webview, so that happens in the
+system browser, which returns to `/desktop/callback` and from there to the app
+through a `hozzacloud://` link. If Supabase's Site URL is on another host, add
+`https://cloud.hozza.dev/desktop/callback` to its redirect allowlist. The link
+needs a bundled app; under `pnpm dev`, sign in with a password.
+
+The build is signed ad hoc, which is fine on the machine that built it. Giving it
+to others needs a Developer ID certificate and notarization.
+
 ## Creating a folder
 
 The New Folder dialog configures sharing up front, via three tabs that select

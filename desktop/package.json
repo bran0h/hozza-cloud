@@ -1,7 +1,7 @@
 {
   "name": "hozza-cloud-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scripts": {
     "tauri": "tauri",
     "dev": "HOZZA_CLOUD_URL=http://localhost:3000 tauri dev",

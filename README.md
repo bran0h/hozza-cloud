@@ -119,8 +119,14 @@ through a `hozzacloud://` link. If Supabase's Site URL is on another host, add
 `https://cloud.hozza.dev/desktop/callback` to its redirect allowlist. The link
 needs a bundled app; under `pnpm dev`, sign in with a password.
 
-The build is signed ad hoc, which is fine on the machine that built it. Giving it
-to others needs a Developer ID certificate and notarization.
+To publish a release with the installer, raise `version` in `desktop/package.json`
+and merge it to `main`. GitHub Actions does the rest.
+
+Releases are signed and notarized when the repository has the secrets
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
+`APPLE_TEAM_ID`, `APPLE_ID` and `APPLE_PASSWORD`, the same ones chamber-ui and
+dataflare use. Without them, and in local builds, the app is signed ad hoc and
+macOS blocks a downloaded copy until it is allowed in System Settings.
 
 ## Creating a folder
 

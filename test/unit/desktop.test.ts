@@ -1,0 +1,81 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { registerEndpoint, mountSuspended } from '@nuxt/test-utils/runtime'
+import { NMessageProvider } from 'naive-ui'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import Tray from '~/pages/tray.vue'
+import { useUploader } from '~/composables/useUploader'
+import { batchProgress } from '~/utils/batchProgress'
+import { desktopCallbackPage } from '~~/server/utils/desktopCallback'
+
+const read = (p: string) => readFileSync(resolve(__dirname, '../..', p), 'utf8')
+
+describe('the sign-in hand-off to the desktop app', () => {
+  it('passes the code on through the app scheme', () => {
+    const { status, html } = desktopCallbackPage('3f2b-ab_C')
+    expect(status).toBe(200)
+    expect(html).toContain('hozzacloud://auth-callback?code=3f2b-ab_C')
+  })
+
+  it('refuses anything that is not shaped like a code', () => {
+    // It ends up inside a script tag.
+    for (const bad of [undefined, '', ['a', 'b'], '"</script><script>alert(1)', 'a&next=//evil']) {
+      const { status, html } = desktopCallbackPage(bad)
+      expect(status).toBe(400)
+      expect(html).not.toContain('<script')
+    }
+  })
+
+  it('uses the scheme the app registers', () => {
+    const conf = JSON.parse(read('desktop/src-tauri/tauri.conf.json'))
+    expect(conf.plugins['deep-link'].desktop.schemes).toContain('hozzacloud')
+  })
+})
+
+describe('batchProgress', () => {
+  const item = (state: any, progress: number, size: number) => ({ state, progress, file: { size } })
+
+  it('is null when nothing is uploading', () => {
+    expect(batchProgress([])).toBeNull()
+    expect(batchProgress([item('done', 100, 5), item('error', 40, 5)])).toBeNull()
+  })
+
+  it('weighs files by size and leaves cancelled ones out', () => {
+    const items = [item('done', 100, 100), item('uploading', 0, 300), item('cancelled', 0, 9999)]
+    expect(batchProgress(items)).toBe(25)
+  })
+
+  it('never says 100 before the end, and survives empty files', () => {
+    expect(batchProgress([item('finalising', 100, 10)])).toBe(99)
+    expect(batchProgress([item('queued', 0, 0)])).toBe(0)
+  })
+})
+
+describe('the menu bar window', () => {
+  let root: string | null = 'root-id'
+  registerEndpoint('/api/drive-root', () => ({ id: root }))
+
+  const mountTray = () =>
+    mountSuspended({ render: () => h(NMessageProvider, null, { default: () => h(Tray) }) })
+
+  afterEach(() => {
+    useUploader().items.value = []
+  })
+
+  it('queues dropped files into the root of the drive', async () => {
+    root = 'root-id'
+    const w = await mountTray()
+    const file = new File(['x'], 'a.txt')
+    await w.find('main').trigger('drop', { dataTransfer: { items: [], files: [file] } })
+    const { items } = useUploader()
+    await vi.waitFor(() => expect(items.value).toHaveLength(1))
+    expect(items.value[0]).toMatchObject({ folderId: 'root-id', file })
+  })
+
+  it('says so when the account has no drive', async () => {
+    root = null
+    const w = await mountTray()
+    await vi.waitFor(() => expect(w.text()).toContain('no drive of its own'))
+  })
+})

@@ -1,0 +1,14 @@
+{
+  "name": "hozza-cloud-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "HOZZA_CLOUD_URL=http://localhost:3000 tauri dev",
+    "build": "tauri build --bundles app,dmg",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

@@ -1,0 +1,352 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! Two windows onto cloud.hozza.dev, the full app and a small uploader under a
+//! menu bar icon. They share one cookie store, so signing in once covers both.
+//!
+//! The pages get no native API at all: there are no capabilities, so nothing
+//! served from the web can call into this process.
+
+mod nav;
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
+};
+
+use nav::Target;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    utils::config::BackgroundThrottlingPolicy,
+    webview::{DownloadEvent, NewWindowResponse},
+    AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent, Wry,
+};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_opener::OpenerExt;
+
+const MAIN: &str = "main";
+const TRAY: &str = "tray";
+const TRAY_SIZE: (f64, f64) = (360.0, 480.0);
+
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+struct State {
+    base: Url,
+    /// The window waiting for the browser to finish a sign-in.
+    signing_in: Mutex<Option<String>>,
+    /// Where each running download is going; macOS does not say so at the end.
+    downloads: Mutex<HashMap<Url, PathBuf>>,
+}
+
+fn base_url() -> Url {
+    // Development only: a release build must not be redirected by its environment.
+    #[cfg(debug_assertions)]
+    if let Ok(url) = std::env::var("HOZZA_CLOUD_URL") {
+        return url.parse().expect("HOZZA_CLOUD_URL is not a URL");
+    }
+    "https://cloud.hozza.dev".parse().unwrap()
+}
+
+/// The page a window opens on, and returns to after signing in.
+fn home(label: &str) -> &'static str {
+    if label == TRAY {
+        "/tray"
+    } else {
+        "/"
+    }
+}
+
+fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow> {
+    if let Some(window) = app.get_webview_window(label) {
+        return Ok(window);
+    }
+
+    let builder = web_window(app, label, app.state::<State>().base.join(home(label))?);
+    let builder = if label == TRAY {
+        // It must not hide when it loses focus: picking up a file in Finder
+        // takes the focus away, right before the drop.
+        builder
+            .inner_size(TRAY_SIZE.0, TRAY_SIZE.1)
+            .resizable(false)
+            .minimizable(false)
+            .maximizable(false)
+            .always_on_top(true)
+            .visible_on_all_workspaces(true)
+            .skip_taskbar(true)
+            // Keep uploading at full speed while hidden.
+            .background_throttling(BackgroundThrottlingPolicy::Disabled)
+            .on_document_title_changed(|window, title| {
+                if let Some(tray) = window.app_handle().tray_by_id(TRAY) {
+                    let _ = tray.set_title(nav::progress(&title));
+                }
+            })
+    } else {
+        builder
+            .inner_size(1200.0, 800.0)
+            .min_inner_size(420.0, 480.0)
+    };
+
+    let window = builder.build()?;
+    let handle = window.clone();
+    window.on_window_event(move |event| {
+        // Closing hides, so uploads go on and the session stays warm.
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = handle.hide();
+            if handle.label() == MAIN {
+                show_in_dock(handle.app_handle(), false);
+            }
+        }
+    });
+    Ok(window)
+}
+
+/// What every window has in common: where links go and how downloads work.
+fn web_window<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    url: Url,
+) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    let (nav_app, open_app) = (app.clone(), app.clone());
+    let nav_label = label.to_owned();
+
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .title("Hozzacloud")
+        .visible(false)
+        .accept_first_mouse(true)
+        .initialization_script("window.__HOZZA_DESKTOP__ = true")
+        // Tauri's own handler would swallow drops before the page sees them.
+        .disable_drag_drop_handler()
+        .on_navigation(move |url| {
+            let state = nav_app.state::<State>();
+            let target = nav::classify(&state.base, url);
+            if target == Target::SignIn {
+                *state.signing_in.lock().unwrap() = Some(nav_label.clone());
+            }
+            if matches!(target, Target::SignIn | Target::Browser) {
+                let _ = nav_app.opener().open_url(url.as_str(), None::<&str>);
+            }
+            target == Target::App
+        })
+        .on_new_window(move |url, _| {
+            let app = open_app.clone();
+            // Off the WebKit callback this runs in, as it may create a window.
+            tauri::async_runtime::spawn(async move { open_link(&app, url) });
+            NewWindowResponse::Deny
+        })
+        .on_download(|webview, event| {
+            let app = webview.app_handle();
+            let state = app.state::<State>();
+            match event {
+                DownloadEvent::Requested { url, destination } => {
+                    let mut downloads = state.downloads.lock().unwrap();
+                    downloads.insert(url, destination.clone());
+                }
+                DownloadEvent::Finished { url, success, .. } => {
+                    let path = state.downloads.lock().unwrap().remove(&url);
+                    if let (true, Some(path)) = (success, path) {
+                        let _ = app.opener().reveal_item_in_dir(path);
+                    }
+                    close_downloader(webview.window().label(), app);
+                }
+                _ => {}
+            }
+            true
+        })
+}
+
+/// A link that asked for a window of its own.
+fn open_link(app: &AppHandle, url: Url) {
+    let base = &app.state::<State>().base;
+    match nav::classify(base, &url) {
+        Target::App => {
+            if let Some(url) = nav::as_download(&url) {
+                let _ = download(app, url);
+            } else if let Ok(main) = window(app, MAIN) {
+                let _ = main.navigate(url);
+                let _ = show(&main);
+            }
+        }
+        Target::Browser | Target::SignIn => {
+            let _ = app.opener().open_url(url.as_str(), None::<&str>);
+        }
+        Target::Blocked => {}
+    }
+}
+
+/// Downloads in a hidden window of its own.
+///
+/// Downloading a selection opens one link per file, a moment apart. Sent through
+/// the main window, each navigation would cancel the one before it.
+fn download(app: &AppHandle, url: Url) -> Result {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let label = format!("download-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    web_window(app, &label, url)
+        // A download never finishes loading a page, so this was an error instead.
+        .on_page_load(|window, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = window.destroy();
+            }
+        })
+        .build()?;
+    Ok(())
+}
+
+fn close_downloader(label: &str, app: &AppHandle) {
+    if label.starts_with("download-") {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.destroy();
+        }
+    }
+}
+
+fn show(window: &WebviewWindow) -> Result {
+    let app = window.app_handle();
+    if window.label() == MAIN {
+        show_in_dock(app, true);
+    }
+
+    // Go home if the page never loaded (started offline), or if it is still on
+    // the sign-in form, which the other window may have dealt with since.
+    let base = &app.state::<State>().base;
+    let settled = window
+        .url()
+        .is_ok_and(|url| url.origin() == base.origin() && url.path() != "/login");
+    if !settled {
+        window.navigate(base.join(home(window.label()))?)?;
+    }
+
+    window.show()?;
+    window.unminimize()?;
+    window.set_focus()?;
+    Ok(())
+}
+
+fn show_main(app: &AppHandle) {
+    if let Ok(main) = window(app, MAIN) {
+        let _ = show(&main);
+    }
+}
+
+/// With only the menu bar icon left there is no reason to sit in the Dock.
+fn show_in_dock(app: &AppHandle, visible: bool) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(if visible {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, visible);
+}
+
+fn toggle_uploader(app: &AppHandle, icon: Rect) -> Result {
+    let uploader = window(app, TRAY)?;
+    if uploader.is_visible()? {
+        uploader.hide()?;
+        return Ok(());
+    }
+
+    // Logical points throughout: displays of different scales share no physical
+    // coordinates. `monitor_from_point` is no help, as on macOS it takes logical
+    // points while the icon comes in physical ones.
+    let (at, size) = (
+        icon.position.to_physical::<f64>(1.0),
+        icon.size.to_physical::<f64>(1.0),
+    );
+    for screen in app.available_monitors()? {
+        let scale = screen.scale_factor();
+        let at: LogicalPosition<f64> = at.to_logical(scale);
+        let size: LogicalSize<f64> = size.to_logical(scale);
+        let origin: LogicalPosition<f64> = screen.position().to_logical(scale);
+        let area: LogicalSize<f64> = screen.size().to_logical(scale);
+        if nav::holds_icon(at.into(), size.height, origin.into(), area.into()) {
+            let x = nav::centre_under(at.x, size.width, TRAY_SIZE.0, origin.x, area.width);
+            uploader.set_position(LogicalPosition::new(x, at.y + size.height))?;
+            break;
+        }
+    }
+    show(&uploader)
+}
+
+/// Back from the browser: let the page that started the sign-in finish it.
+fn finish_sign_in(app: &AppHandle, link: &Url) -> Result {
+    let Some(code) = nav::auth_code(link) else {
+        return Ok(());
+    };
+    let state = app.state::<State>();
+    // Nobody asked, so some website opened the link. Ignore it.
+    let Some(label) = state.signing_in.lock().unwrap().take() else {
+        return Ok(());
+    };
+    let window = window(app, &label)?;
+    let mut url = state.base.join("/confirm")?;
+    url.query_pairs_mut()
+        .append_pair("code", &code)
+        .append_pair("next", home(&label));
+    window.navigate(url)?;
+    window.show()?;
+    window.set_focus()?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(State {
+            base: base_url(),
+            signing_in: Mutex::default(),
+            downloads: Mutex::default(),
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    let _ = finish_sign_in(&handle, &url);
+                }
+            });
+
+            let open = MenuItem::with_id(app, "open", "Open Hozzacloud", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            TrayIconBuilder::with_id(TRAY)
+                .icon_templated(tauri::include_image!("icons/tray.png"))
+                .tooltip("Upload to Hozzacloud")
+                .menu(&Menu::with_items(app, &[&open, &quit])?)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "open" => show_main(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } = event
+                    {
+                        let _ = toggle_uploader(tray.app_handle(), rect);
+                    }
+                })
+                .build(app)?;
+
+            show_main(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("could not start Hozzacloud")
+        .run(|_app, _event| {
+            // A click on the Dock icon.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main(_app);
+            }
+        });
+}

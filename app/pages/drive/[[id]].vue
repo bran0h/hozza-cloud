@@ -21,12 +21,7 @@ import {
   sortItems,
 } from '~/composables/useDrivePrefs'
 import type { SelectableItem } from '~/composables/useSelection'
-import {
-  type Collected,
-  directoriesIn,
-  entriesFromDrop,
-  entriesFromInput,
-} from '~/utils/directoryUpload'
+import { type Collected, entriesFromDrop, entriesFromInput } from '~/utils/directoryUpload'
 import { FOLDER_COLORS, FOLDER_COLOR_KEYS } from '~~/shared/constants'
 import type { FileRow, FolderRow } from '~~/shared/types'
 /*
@@ -61,7 +56,8 @@ const { load: loadIcons } = useIcons()
 const { refresh: refreshProfile } = useProfile()
 const { sortKey, sortDir, view, columns, gridClass, gridStyle, toggleDir, setSort } =
   useDrivePrefs()
-const { enqueue, enqueueTargeted, reportSkipped, items: uploads } = useUploader()
+const { enqueue, reportSkipped, items: uploads } = useUploader()
+const { preparing, uploadEntries } = useEntryUpload()
 
 // No id in the URL means the caller's own root; the server resolves it so the
 // client never has to know the root's id up front.
@@ -372,7 +368,6 @@ function fileSrc(file: { id: string }, opts?: { download?: boolean }) {
 const fileInput = ref<HTMLInputElement>()
 const folderInput = ref<HTMLInputElement>()
 const dragging = ref(false)
-const preparing = ref(false)
 let dragDepth = 0
 
 function pickFiles() {
@@ -394,9 +389,6 @@ function onFolderPicked(e: Event) {
   if (input.files?.length) void startUpload(entriesFromInput(input.files))
   input.value = ''
 }
-
-/** The tree endpoint takes 500 paths at a time; a photo library has more. */
-const TREE_BATCH = 500
 
 async function onDrop(e: DragEvent) {
   dragDepth = 0
@@ -434,60 +426,7 @@ async function startUpload({ entries, skipped }: Collected, into?: string) {
   }
   // `into` is a folder that was dropped on; otherwise the one being viewed.
   const target = into ?? data.value.folder.id
-  const dirs = directoriesIn(entries)
-
-  if (!dirs.length) {
-    enqueueTargeted(entries.map((en) => ({ file: en.file, folderId: target })))
-    return
-  }
-
-  preparing.value = true
-  try {
-    /*
-     * One call per 500 folders rather than one per folder — a photo library is
-     * hundreds of directories, and doing it incrementally would be that many
-     * round trips before a byte moves. Batched because the endpoint caps a
-     * single call at 500 paths, and a library over that limit used to fail the
-     * whole upload with a validation error. Sequential and shallowest-first, so
-     * a parent is always created before its children.
-     */
-    const ordered = [...dirs].sort((a, b) => a.split('/').length - b.split('/').length)
-    const map: Record<string, string> = {}
-    for (let i = 0; i < ordered.length; i += TREE_BATCH) {
-      const batch = ordered.slice(i, i + TREE_BATCH)
-      Object.assign(
-        map,
-        await $fetch<Record<string, string>>(`/api/folders/${target}/tree`, {
-          method: 'POST',
-          body: { paths: batch },
-        }),
-      )
-    }
-
-    const targets: Array<{ file: File; folderId: string }> = []
-    const unplaced: Array<{ path: string; reason: string }> = []
-    for (const en of entries) {
-      const folderId = en.path ? map[en.path] : target
-      if (folderId) targets.push({ file: en.file, folderId })
-      else
-        unplaced.push({
-          path: `${en.path}/${en.file.name}`,
-          reason: 'Its folder could not be created',
-        })
-    }
-
-    reportSkipped(unplaced, 'folder')
-    if (unplaced.length) {
-      message.warning(`${unplaced.length} file(s) were skipped — see the upload report.`)
-    }
-
-    enqueueTargeted(targets)
-    await refresh()
-  } catch (err: any) {
-    message.error(err?.data?.message ?? 'Could not create the folder structure')
-  } finally {
-    preparing.value = false
-  }
+  if (await uploadEntries(entries, target)) await refresh()
 }
 
 // dragenter/dragleave fire for every child element, so count depth rather than
